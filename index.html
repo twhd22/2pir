@@ -312,7 +312,7 @@
       <div class="hint">백업은 한 달에 한 번 정도 받아 두세요. 복원하면 현재 데이터가 백업 시점으로 바뀝니다.</div>
     </div>
   </section>
-  <div class="hint" style="text-align:center;margin-top:24px">버전 v1216-4 (인증 카드 25종)</div>
+  <div class="hint" style="text-align:center;margin-top:24px">버전 v1216-5 (카톡 공유 호환 수정)</div>
 </main>
 
 <div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
@@ -1317,6 +1317,9 @@ function cardData(id, wk){
     phrase: ok ? (pct >= 150 && Math.random() < 0.6 ? pick(bigP) : pick(okP)) : pick(missP),
     fact: pick(facts), facts };
 }
+// 카톡 내장 브라우저 감지 → 외부 브라우저로 열기
+const IN_KAKAO = /KAKAOTALK/i.test(navigator.userAgent);
+function openExternal(tab){ const url = siteLink(tab); location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(url); }
 const SITE = () => location.host ? location.host + location.pathname.replace(/index\.html$/, "") : "2pir";
 
 /* ---- 1. 그라데이션 링 ---- */
@@ -1888,17 +1891,22 @@ async function openCard(id, wk){
   if (!records[id]?.[wk]) return;
   const canvas = document.createElement("canvas"); canvas.width = CW; canvas.height = CH;
   openModal(`<h3 style="margin:0 0 4px">🎨 인증 카드</h3><div class="hint">디자인 25종 중 무작위! 🎲를 누를 때마다 바뀌어요. 이미지를 길게 눌러 저장할 수도 있어요.</div>
+    ${IN_KAKAO ? `<div style="background:#fff8d6;border:1px solid #f1df8a;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px;line-height:1.5">카톡 안에서 열린 화면이라 이미지 저장·공유가 막혀 있어요.<br><b>아래 버튼으로 크롬(삼성 인터넷)에서 열면</b> 바로 카톡으로 보낼 수 있어요.</div>
+      <button class="btn" id="cardExt" style="margin-top:8px">🌐 크롬에서 열기</button>` : ""}
     <img id="cardImg" alt="인증 카드" style="width:100%;border-radius:12px;margin-top:10px;box-shadow:0 4px 16px rgba(0,0,0,.15)">
     <div class="row" style="margin-top:12px"><button class="btn ghost" id="cardNext" style="margin:0">🎲 다른 디자인</button><button class="btn" id="cardShare" style="margin:0;background:#fee500;color:#191919">💬 카톡에 자랑</button></div>
     <button class="btn ghost" id="mClose">닫기</button>`);
   const render = async () => { const D = cardData(id, wk); await drawCard(canvas, D); $("cardImg").src = canvas.toDataURL("image/png"); return D; };
   let D = await render();
   $("cardNext").onclick = async () => { D = await render(); };
+  if (IN_KAKAO) $("cardExt").onclick = () => openExternal("history");
   $("cardShare").onclick = async () => {
-    const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
-    const file = new File([blob], `2pir-${D.name}-${wk}.png`, { type: "image/png" });
+    if (IN_KAKAO) { openExternal("history"); return; }
+    // 카톡 호환: JPG 한 장만, 파일명은 영문·숫자로
+    const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.92));
+    const file = new File([blob], `2pir-card-${Date.now()}.jpg`, { type: "image/jpeg" });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], text: `${D.name} ${D.week} 평균 ${fmt(D.steps)}보! 👉 ${siteLink()}` }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+      try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === "AbortError") return; }
     }
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
     toast("이미지를 저장했어요. 단톡방에 올려주세요!");
