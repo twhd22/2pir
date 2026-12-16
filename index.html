@@ -127,6 +127,27 @@
   .cmtform{display:flex;gap:6px;margin-top:6px}
   .cmtform select{width:96px;padding:7px;font-size:13px}
   .cmtform input{flex:1;padding:7px 9px;font-size:13px}
+  .poll{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;background:#fff}
+  .poll.open{border:2px solid #3b7ddd}
+  .poll .pt{font-size:16px;font-weight:700}
+  .poll .ps{font-size:12px;color:var(--sub);margin-top:3px}
+  .ptag{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:9px;margin-left:6px;vertical-align:2px;background:#e8f0fc;color:#3b7ddd}
+  .ptag.end{background:var(--gray-soft);color:var(--sub)}
+  .cal{margin-top:10px}
+  .cal h4{margin:10px 0 6px;font-size:14px}
+  .calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .calg .wd{font-size:11px;color:var(--sub);text-align:center;padding:2px 0}
+  .calg .wd.sun{color:var(--red)}
+  .cd{aspect-ratio:1/1;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;position:relative;padding:0;color:var(--ink)}
+  .cd small{font-size:10px;line-height:1}
+  .cd.off{border-color:transparent;background:none;color:#c9cec9;cursor:default}
+  .cd.mine{outline:2.5px solid #3b7ddd;outline-offset:-2px;font-weight:700}
+  .cd.mine::after{content:"✓";position:absolute;top:1px;right:3px;font-size:9px;color:#3b7ddd;font-weight:700}
+  .cd.best{box-shadow:0 0 0 2px var(--amber) inset}
+  .pr{font-size:13px;margin-top:10px;line-height:1.7}
+  .pr b{color:var(--green)}
+  .pvote{display:flex;gap:6px;align-items:center;margin-top:10px;font-size:13px}
+  .pvote select{flex:1;padding:8px}
   .demo{background:var(--amber-soft);color:var(--amber);font-size:13px;padding:10px 12px;border-radius:10px;margin-bottom:12px;display:none}
 </style>
 </head>
@@ -150,6 +171,7 @@
 
   <!-- 인증 -->
   <section id="tab-upload" class="on">
+    <div class="banner" id="pollBanner" style="display:none;background:#e8f0fc;border-color:#bcd2f3"></div>
     <div class="banner" id="nextBanner" style="display:none"></div>
     <div class="card">
       <h2>이번 주 걸음 인증하기</h2>
@@ -220,6 +242,11 @@
 
   <!-- 정기모임 -->
   <section id="tab-meet">
+    <div class="card">
+      <h2>🗳 일정 투표</h2>
+      <div id="pollList"></div>
+      <button class="btn ghost" id="pollNew">+ 일정 투표 만들기</button>
+    </div>
     <div id="meetUpcoming"></div>
     <div class="card">
       <h2 id="meetFormTitle">모임 일정 등록</h2>
@@ -285,7 +312,7 @@
       <div class="hint">백업은 한 달에 한 번 정도 받아 두세요. 복원하면 현재 데이터가 백업 시점으로 바뀝니다.</div>
     </div>
   </section>
-  <div class="hint" style="text-align:center;margin-top:24px">버전 v1124-3 (정기모임·게시판 추가)</div>
+  <div class="hint" style="text-align:center;margin-top:24px">버전 v1216-1 (일정 투표 추가)</div>
 </main>
 
 <div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
@@ -356,10 +383,10 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("on"),2200); }
 
 /* ---------------- 상태 ---------------- */
-let members = {}, records = {}, meetings = {}, attend = {}, posts = {}, comments = {};
+let members = {}, records = {}, meetings = {}, attend = {}, posts = {}, comments = {}, polls = {}, pollVotes = {};
 let viewWeek = weekKeyOf(new Date());
 const sortedMembers = () => Object.entries(members).sort((a,b)=>a[1].name.localeCompare(b[1].name,"ko"));
-function renderAll(){ renderUploadSelect(); renderWeek(); renderHistory(); renderRank(); renderMeet(); renderBoard(); renderMembers(); }
+function renderAll(){ renderUploadSelect(); renderWeek(); renderHistory(); renderRank(); renderMeet(); renderPolls(); renderBoard(); renderMembers(); }
 
 /* ---------------- 탭 ---------------- */
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
@@ -956,7 +983,7 @@ $("adminOut").onclick = () => { sessionStorage.removeItem("walk-admin"); ADMIN =
    ================================================================ */
 function download(name, content, type){ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500); }
 $("bkJson").onclick = async () => {
-  const data = { app: "2pir-walk", version: 2, exportedAt: new Date().toISOString(), members, records, meetings, attend, posts, comments };
+  const data = { app: "2pir-walk", version: 3, exportedAt: new Date().toISOString(), members, records, meetings, attend, posts, comments, polls, pollVotes };
   if ($("bkThumbs").checked) data.thumbs = await store.get(`${ROOT}/thumbs`) || {};
   download(`2pir-백업-${ymd(new Date())}.json`, JSON.stringify(data), "application/json");
   toast("백업 파일을 내려받았습니다");
@@ -979,7 +1006,7 @@ $("bkFile").onchange = async e => {
   await store.set(`${ROOT}/members`, data.members || null);
   await store.set(`${ROOT}/records`, data.records || null);
   if (data.thumbs) await store.set(`${ROOT}/thumbs`, data.thumbs);
-  for (const k of ["meetings","attend","posts","comments"]) if (data[k]) await store.set(`${ROOT}/${k}`, data[k]);
+  for (const k of ["meetings","attend","posts","comments","polls","pollVotes"]) if (data[k]) await store.set(`${ROOT}/${k}`, data[k]);
   toast("복원을 완료했습니다");
 };
 
@@ -1094,6 +1121,126 @@ $("bdSave").onclick = async () => {
   $("bdText").value = ""; toast("글을 올렸습니다");
 };
 
+/* ================================================================
+   일정 투표 (기간 안에서 가능한 날짜 고르기)
+   ================================================================ */
+const MY_POLLS = "walk-my-polls";
+const myPolls = () => { try { return JSON.parse(localStorage.getItem(MY_POLLS) || "[]"); } catch { return []; } };
+const isClosed = p => p.closed || (p.deadline && Date.now() > p.deadline);
+const md2 = s => { const d = parseYmd(s); return `${d.getMonth()+1}월 ${d.getDate()}일(${WD[d.getDay()]})`; };
+function pollDays(p){ const out = []; let d = parseYmd(p.start); const e = parseYmd(p.end);
+  while (d <= e) { const w = d.getDay(); if (!(p.noWeekend && (w === 0 || w === 6))) out.push(ymd(d)); d = addDays(d,1); } return out; }
+function pollTally(pid){ const p = polls[pid], v = pollVotes[pid] || {}, days = pollDays(p), t = {};
+  days.forEach(k => t[k] = []);
+  Object.entries(v).forEach(([mid, sel]) => { if (!members[mid]) return; Object.keys(sel || {}).forEach(k => { if (t[k]) t[k].push(members[mid].name); }); });
+  const voters = Object.keys(v).filter(mid => members[mid] && Object.keys(v[mid] || {}).length);
+  const ranked = days.map(k => ({ k, n: t[k].length, who: t[k] })).filter(x => x.n).sort((a,b) => (b.n - a.n) || (a.k < b.k ? -1 : 1));
+  return { days, t, voters, ranked, max: ranked.length ? ranked[0].n : 0 };
+}
+const pollVoter = {}; // 투표별로 선택한 이름 기억
+function pollCard(pid){
+  const p = polls[pid], closed = isClosed(p), { days, t, voters, ranked, max } = pollTally(pid);
+  const daySet = new Set(days), list = sortedMembers();
+  const voter = pollVoter[pid] || localStorage.getItem(LAST_KEY) || "";
+  const mine = (pollVotes[pid] || {})[voter] || {};
+  const best = new Set(ranked.filter(r => r.n === max && max > 0).map(r => r.k));
+  // 달력 (기간에 걸친 달마다)
+  let cal = "", m0 = parseYmd(p.start); m0 = new Date(m0.getFullYear(), m0.getMonth(), 1);
+  const endD = parseYmd(p.end);
+  while (m0 <= endD) {
+    const y = m0.getFullYear(), mo = m0.getMonth(), first = new Date(y, mo, 1).getDay(), last = new Date(y, mo+1, 0).getDate();
+    cal += `<h4>${y}년 ${mo+1}월</h4><div class="calg">${WD.map((w,i)=>`<div class="wd ${i===0?"sun":""}">${w}</div>`).join("")}`;
+    for (let i=0;i<first;i++) cal += `<div></div>`;
+    for (let d=1; d<=last; d++) {
+      const k = ymd(new Date(y, mo, d));
+      if (!daySet.has(k)) { cal += `<button class="cd off" disabled>${d}</button>`; continue; }
+      const n = t[k].length, a = max ? n / Math.max(max, 1) : 0;
+      const bg = n ? `rgba(31,157,85,${0.15 + a*0.7})` : "#fff", fg = a > 0.6 ? "#fff" : "var(--ink)";
+      cal += `<button class="cd ${mine[k]?"mine":""} ${best.has(k)&&closed?"best":""}" style="background:${bg};color:${fg}" data-pday="${pid}|${k}" title="${n}명 가능: ${esc(t[k].join(", "))}">${d}${n?`<small>${n}명</small>`:""}</button>`;
+    }
+    cal += `</div>`; m0 = new Date(y, mo+1, 1);
+  }
+  const notYet = list.filter(([mid]) => !voters.includes(mid)).map(([,m]) => m.name);
+  const top = ranked.slice(0, 3).map((r,i) => `${["🥇","🥈","🥉"][i]} <b>${md2(r.k)}</b> ${r.n}명 <span style="color:var(--sub)">(${esc(r.who.join(", "))})</span>`).join("<br>");
+  const canEdit = ADMIN || myPolls().includes(pid);
+  const dl = p.deadline ? new Date(p.deadline) : null;
+  return `<div class="poll ${closed?"":"open"}">
+    <div class="pt">${esc(p.title)}<span class="ptag ${closed?"end":""}">${closed?"마감":"진행 중"}</span></div>
+    <div class="ps">기간 ${md2(p.start)} ~ ${md2(p.end)}${p.noWeekend?" · 주말 제외":""}${dl?` · 마감 ${dl.getMonth()+1}/${dl.getDate()} ${pad(dl.getHours())}:${pad(dl.getMinutes())}`:""}${p.by?` · 만든 사람 ${esc(p.by)}`:""}</div>
+    ${closed ? "" : `<div class="pvote"><span>투표자</span><select data-pvoter="${pid}"></select></div>
+      <div class="hint">가능한 날짜를 모두 눌러주세요. 다시 누르면 취소됩니다.${voter&&members[voter]?` · 내 선택 <b>${Object.keys(mine).length}일</b>`:""}</div>`}
+    <div class="cal">${cal}</div>
+    <div class="pr">${top ? `<div style="font-weight:700;margin-bottom:2px">${closed?"🏆 최종 결과":"현재 순위"}</div>${top}` : `<span class="hint">아직 투표한 사람이 없습니다.</span>`}
+      <div class="hint" style="margin-top:6px">응답 ${voters.length}/${list.length}명${notYet.length?` · 미응답: ${esc(notYet.join(", "))}`:""}</div></div>
+    <div class="acts" style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+      ${closed && ranked.length ? `<button class="btn small" data-pmeet="${pid}|${ranked[0].k}">📅 ${md2(ranked[0].k)}로 모임 등록</button>` : ""}
+      ${canEdit && !closed ? `<button class="btn small ghost" data-pclose="${pid}">투표 마감</button>` : ""}
+      ${canEdit && closed && !(p.deadline && Date.now() > p.deadline) ? `<button class="btn small ghost" data-preopen="${pid}">다시 열기</button>` : ""}
+      ${canEdit ? `<button class="btn small danger" data-pdel2="${pid}">삭제</button>` : ""}
+    </div>
+  </div>`;
+}
+function renderPolls(){
+  const all = Object.entries(polls).sort((a,b) => (isClosed(a[1]) - isClosed(b[1])) || (b[1].created - a[1].created));
+  const open = all.filter(([,p]) => !isClosed(p)), done = all.filter(([,p]) => isClosed(p)).slice(0, 3);
+  $("pollList").innerHTML = (open.length || done.length) ? [...open, ...done].map(([id]) => pollCard(id)).join("") : `<div class="empty" style="padding:8px 0">진행 중인 일정 투표가 없습니다.</div>`;
+  // 인증 탭 배너
+  const b = $("pollBanner");
+  if (open.length) { b.style.display = "block"; b.innerHTML = `🗳 일정 투표 진행 중: <b style="color:#3b7ddd">${esc(open[0][1].title)}</b>${open.length>1?` 외 ${open.length-1}건`:""} · 가능한 날짜 눌러주세요 ›`; }
+  else b.style.display = "none";
+  document.querySelectorAll("[data-pvoter]").forEach(sel => { const pid = sel.dataset.pvoter; memberOptions(sel); if (pollVoter[pid] && members[pollVoter[pid]]) sel.value = pollVoter[pid];
+    sel.onchange = () => { pollVoter[pid] = sel.value; if (sel.value) localStorage.setItem(LAST_KEY, sel.value); renderPolls(); }; });
+  document.querySelectorAll("[data-pday]").forEach(btn => btn.onclick = async () => {
+    const [pid, k] = btn.dataset.pday.split("|"), p = polls[pid];
+    if (isClosed(p)) { const t = pollTally(pid).t[k]; toast(t.length ? `${md2(k)} 가능: ${t.join(", ")}` : `${md2(k)} 가능한 사람 없음`); return; }
+    const sel = document.querySelector(`[data-pvoter="${pid}"]`), mid = sel ? sel.value : "";
+    if (!members[mid]) { toast("먼저 투표자 이름을 선택해 주세요"); sel && sel.focus(); return; }
+    pollVoter[pid] = mid;
+    const path = `${ROOT}/pollVotes/${pid}/${mid}/${k}`;
+    if (pollVotes[pid]?.[mid]?.[k]) await store.remove(path); else await store.set(path, true);
+  });
+  document.querySelectorAll("[data-pclose]").forEach(b => b.onclick = async () => { if (confirm("투표를 마감할까요?")) await store.set(`${ROOT}/polls/${b.dataset.pclose}/closed`, true); });
+  document.querySelectorAll("[data-preopen]").forEach(b => b.onclick = () => store.set(`${ROOT}/polls/${b.dataset.preopen}/closed`, false));
+  document.querySelectorAll("[data-pdel2]").forEach(b => b.onclick = async () => { if (!confirm("이 투표를 삭제할까요?")) return;
+    await store.remove(`${ROOT}/polls/${b.dataset.pdel2}`); await store.remove(`${ROOT}/pollVotes/${b.dataset.pdel2}`); toast("삭제했습니다"); });
+  document.querySelectorAll("[data-pmeet]").forEach(b => b.onclick = () => {
+    const [pid, k] = b.dataset.pmeet.split("|");
+    resetMeetForm(); $("mtDate").value = k; $("mtMemo").value = `${polls[pid].title} 투표 결과로 정한 날짜`;
+    $("mtDate").scrollIntoView({ behavior: "smooth", block: "center" }); toast("시간·장소를 넣고 '일정 등록'을 눌러주세요");
+  });
+}
+$("pollBanner").onclick = () => goTab("meet");
+$("pollNew").onclick = () => {
+  const n = new Date(), f = new Date(n.getFullYear(), n.getMonth()+1, 1), l = new Date(n.getFullYear(), n.getMonth()+2, 0);
+  const dl = addDays(n, 7); dl.setHours(18,0,0,0);
+  const local = d => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  openModal(`<h3 style="margin:0 0 4px">🗳 일정 투표 만들기</h3>
+    <div class="hint">기간을 정하면 회원들이 그 안에서 가능한 날짜를 여러 개 고를 수 있습니다.</div>
+    <label>제목</label><input type="text" id="pnTitle" maxlength="40" value="${f.getMonth()+1}월 정기모임 날짜 정하기">
+    <label>투표 대상 기간</label>
+    <div class="row"><input type="date" id="pnStart" value="${ymd(f)}"><input type="date" id="pnEnd" value="${ymd(l)}"></div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:12px"><input type="checkbox" id="pnNoWe"> 주말(토·일) 제외</label>
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="pnDl" checked> 마감 시간 설정</label>
+    <input type="datetime-local" id="pnDlAt" value="${local(dl)}" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit">
+    <label>만든 사람</label><select id="pnBy"></select>
+    <div class="status warn" id="pnMsg"></div>
+    <button class="btn" id="pnOk">투표 만들기</button><button class="btn ghost" id="mClose">취소</button>`);
+  memberOptions($("pnBy"));
+  $("pnDl").onchange = () => $("pnDlAt").style.display = $("pnDl").checked ? "block" : "none";
+  $("pnOk").onclick = async () => {
+    const title = $("pnTitle").value.trim(), start = $("pnStart").value, end = $("pnEnd").value;
+    if (!title) { $("pnMsg").textContent = "제목을 입력해 주세요."; return; }
+    if (!start || !end || end < start) { $("pnMsg").textContent = "기간을 확인해 주세요 (끝 날짜가 시작보다 빠릅니다)."; return; }
+    if ((parseYmd(end) - parseYmd(start)) / 864e5 > 62) { $("pnMsg").textContent = "기간은 최대 2개월까지 설정할 수 있습니다."; return; }
+    const p = { title, start, end, noWeekend: $("pnNoWe").checked, deadline: $("pnDl").checked && $("pnDlAt").value ? new Date($("pnDlAt").value).getTime() : null,
+      closed: false, created: Date.now(), by: members[$("pnBy").value]?.name || "" };
+    if (!pollDays(p).length) { $("pnMsg").textContent = "선택 가능한 날짜가 없습니다."; return; }
+    const id = newId(); try { localStorage.setItem(MY_POLLS, JSON.stringify([...myPolls(), id])); } catch {}
+    await store.set(`${ROOT}/polls/${id}`, p); closeModal(); toast("일정 투표를 만들었습니다");
+  };
+};
+setInterval(() => { if (Object.values(polls).some(p => !p.closed && p.deadline && Date.now() > p.deadline)) renderPolls(); }, 60000); // 마감 시간 지나면 자동 갱신
+
 /* ---------------- 실시간 구독 시작 ---------------- */
 store.on(`${ROOT}/members`, v => { members = v || {}; renderAll(); });
 store.on(`${ROOT}/records`, v => { records = v || {}; renderAll(); });
@@ -1101,6 +1248,8 @@ store.on(`${ROOT}/meetings`, v => { meetings = v || {}; renderMeet(); });
 store.on(`${ROOT}/attend`, v => { attend = v || {}; renderMeet(); });
 store.on(`${ROOT}/posts`, v => { posts = v || {}; renderBoard(); });
 store.on(`${ROOT}/comments`, v => { comments = v || {}; renderBoard(); });
+store.on(`${ROOT}/polls`, v => { polls = v || {}; renderPolls(); });
+store.on(`${ROOT}/pollVotes`, v => { pollVotes = v || {}; renderPolls(); });
 adminLogin();
 </script>
 </body>
