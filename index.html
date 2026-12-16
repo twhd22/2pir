@@ -312,7 +312,7 @@
       <div class="hint">백업은 한 달에 한 번 정도 받아 두세요. 복원하면 현재 데이터가 백업 시점으로 바뀝니다.</div>
     </div>
   </section>
-  <div class="hint" style="text-align:center;margin-top:24px">버전 v1216-5 (카톡 공유 호환 수정)</div>
+  <div class="hint" style="text-align:center;margin-top:24px">버전 v1216-6 (카카오톡 공식 공유)</div>
 </main>
 
 <div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
@@ -1058,7 +1058,7 @@ function renderMeet(){
     const p = `${ROOT}/attend/${el.dataset.meet}/${el.dataset.mem}`;
     if (attend[el.dataset.meet]?.[el.dataset.mem]) await store.remove(p); else await store.set(p, true);
   });
-  document.querySelectorAll("[data-mshare]").forEach(b => b.onclick = () => shareText(meetShareText(b.dataset.mshare)));
+  document.querySelectorAll("[data-mshare]").forEach(b => b.onclick = () => kakaoShareText(meetShareText(b.dataset.mshare), "meet", "참석 표시하기"));
   document.querySelectorAll("[data-edit]").forEach(el => el.onclick = () => {
     const m = meetings[el.dataset.edit]; editMeet = el.dataset.edit;
     $("mtDate").value = m.date; $("mtTime").value = m.time || ""; $("mtPlace").value = m.place || ""; $("mtMemo").value = m.memo || "";
@@ -1084,7 +1084,7 @@ $("mtSave").onclick = async () => {
       openModal(`<h3 style="margin:0 0 6px">📅 모임을 등록했어요!</h3><div class="hint">단톡방에 알리고 참석 표시를 받아보세요.</div>
         <div style="background:var(--gray-soft);border-radius:10px;padding:12px;margin-top:10px;font-size:13px;white-space:pre-wrap">${esc(meetShareText(mid))}</div>
         <button class="btn" id="mtShare" style="background:#fee500;color:#191919">💬 카톡으로 공유하기</button><button class="btn ghost" id="mClose">나중에</button>`);
-      $("mtShare").onclick = async () => { await shareText(meetShareText(mid)); closeModal(); };
+      $("mtShare").onclick = async () => { await kakaoShareText(meetShareText(mid), "meet", "참석 표시하기"); closeModal(); };
     } else toast("모임 일정을 등록했습니다");
   }
   resetMeetForm(); window.scrollTo(0,0);
@@ -1211,7 +1211,7 @@ function renderPolls(){
     const path = `${ROOT}/pollVotes/${pid}/${mid}/${k}`;
     if (pollVotes[pid]?.[mid]?.[k]) await store.remove(path); else await store.set(path, true);
   });
-  document.querySelectorAll("[data-pshare]").forEach(b => b.onclick = () => shareText(pollShareText(b.dataset.pshare)));
+  document.querySelectorAll("[data-pshare]").forEach(b => b.onclick = () => kakaoShareText(pollShareText(b.dataset.pshare), "meet", isClosed(polls[b.dataset.pshare]) ? "결과 보기" : "투표하러 가기"));
   document.querySelectorAll("[data-pclose]").forEach(b => b.onclick = async () => { if (confirm("투표를 마감할까요?")) await store.set(`${ROOT}/polls/${b.dataset.pclose}/closed`, true); });
   document.querySelectorAll("[data-preopen]").forEach(b => b.onclick = () => store.set(`${ROOT}/polls/${b.dataset.preopen}/closed`, false));
   document.querySelectorAll("[data-pdel2]").forEach(b => b.onclick = async () => { if (!confirm("이 투표를 삭제할까요?")) return;
@@ -1253,7 +1253,7 @@ $("pollNew").onclick = () => {
     openModal(`<h3 style="margin:0 0 6px">🗳 투표를 만들었어요!</h3><div class="hint">단톡방에 알리면 회원들이 링크를 눌러 바로 투표할 수 있어요.</div>
       <div style="background:var(--gray-soft);border-radius:10px;padding:12px;margin-top:10px;font-size:13px;white-space:pre-wrap">${esc(pollShareText(id))}</div>
       <button class="btn" id="pnShare" style="background:#fee500;color:#191919">💬 카톡으로 공유하기</button><button class="btn ghost" id="mClose">나중에</button>`);
-    $("pnShare").onclick = async () => { await shareText(pollShareText(id)); closeModal(); };
+    $("pnShare").onclick = async () => { await kakaoShareText(pollShareText(id), "meet", "투표하러 가기"); closeModal(); };
   };
 };
 setInterval(() => { if (Object.values(polls).some(p => !p.closed && p.deadline && Date.now() > p.deadline)) renderPolls(); }, 60000); // 마감 시간 지나면 자동 갱신
@@ -1891,8 +1891,7 @@ async function openCard(id, wk){
   if (!records[id]?.[wk]) return;
   const canvas = document.createElement("canvas"); canvas.width = CW; canvas.height = CH;
   openModal(`<h3 style="margin:0 0 4px">🎨 인증 카드</h3><div class="hint">디자인 25종 중 무작위! 🎲를 누를 때마다 바뀌어요. 이미지를 길게 눌러 저장할 수도 있어요.</div>
-    ${IN_KAKAO ? `<div style="background:#fff8d6;border:1px solid #f1df8a;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px;line-height:1.5">카톡 안에서 열린 화면이라 이미지 저장·공유가 막혀 있어요.<br><b>아래 버튼으로 크롬(삼성 인터넷)에서 열면</b> 바로 카톡으로 보낼 수 있어요.</div>
-      <button class="btn" id="cardExt" style="margin-top:8px">🌐 크롬에서 열기</button>` : ""}
+    ${IN_KAKAO ? `<div style="background:#fff8d6;border:1px solid #f1df8a;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px;line-height:1.5">카톡 안에서 열렸어요. <b>💬 카톡에 자랑</b>을 눌러 채팅방을 고르면 바로 보내져요.<br>안 되면 <a id="cardExt" style="color:#1f5fbf;text-decoration:underline;cursor:pointer">크롬에서 열기</a>를 눌러주세요.</div>` : ""}
     <img id="cardImg" alt="인증 카드" style="width:100%;border-radius:12px;margin-top:10px;box-shadow:0 4px 16px rgba(0,0,0,.15)">
     <div class="row" style="margin-top:12px"><button class="btn ghost" id="cardNext" style="margin:0">🎲 다른 디자인</button><button class="btn" id="cardShare" style="margin:0;background:#fee500;color:#191919">💬 카톡에 자랑</button></div>
     <button class="btn ghost" id="mClose">닫기</button>`);
@@ -1901,9 +1900,12 @@ async function openCard(id, wk){
   $("cardNext").onclick = async () => { D = await render(); };
   if (IN_KAKAO) $("cardExt").onclick = () => openExternal("history");
   $("cardShare").onclick = async () => {
+    const btn = $("cardShare"); btn.disabled = true; btn.textContent = "카톡 여는 중…";
+    const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.9));
+    try { await kakaoShareCard(blob, D); btn.disabled = false; btn.textContent = "💬 카톡에 자랑"; return; }
+    catch (e) { console.warn("카카오 공유 실패, 기본 방식으로 전환", e); btn.disabled = false; btn.textContent = "💬 카톡에 자랑"; }
     if (IN_KAKAO) { openExternal("history"); return; }
     // 카톡 호환: JPG 한 장만, 파일명은 영문·숫자로
-    const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.92));
     const file = new File([blob], `2pir-card-${Date.now()}.jpg`, { type: "image/jpeg" });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === "AbortError") return; }
@@ -1911,6 +1913,46 @@ async function openCard(id, wk){
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
     toast("이미지를 저장했어요. 단톡방에 올려주세요!");
   };
+}
+
+/* ================================================================
+   카카오톡 공식 공유 (Kakao JavaScript SDK)
+   - 카카오 개발자 앱: 이파이알 걸음 인증 (JavaScript 키)
+   - 실패하면 기존 방식(폰 공유창·저장)으로 자동 전환
+   ================================================================ */
+const KAKAO_JS_KEY = "84d09a8483c84ff55d34bb134ca4431e";
+let kakaoP = null;
+function loadKakao(){
+  if (window.Kakao && window.Kakao.Share) { if (!Kakao.isInitialized()) Kakao.init(KAKAO_JS_KEY); return Promise.resolve(window.Kakao); }
+  if (!kakaoP) kakaoP = new Promise((res, rej) => {
+    const sc = document.createElement("script");
+    sc.src = "https://t1.kakaocdn.net/kakao_js_sdk/2.8.2/kakao.min.js"; sc.crossOrigin = "anonymous";
+    const t = setTimeout(() => rej(new Error("kakao sdk timeout")), 8000);
+    sc.onload = () => { clearTimeout(t); try { if (!Kakao.isInitialized()) Kakao.init(KAKAO_JS_KEY); res(window.Kakao); } catch (e) { rej(e); } };
+    sc.onerror = () => { clearTimeout(t); rej(new Error("kakao sdk load fail")); };
+    document.head.appendChild(sc);
+  });
+  kakaoP.catch(() => { kakaoP = null; });
+  return kakaoP;
+}
+const linkObj = tab => ({ mobileWebUrl: siteLink(tab), webUrl: siteLink(tab) });
+// 글 공유 (투표·모임 안내)
+async function kakaoShareText(text, tab, btn){
+  try {
+    const K = await loadKakao();
+    K.Share.sendDefault({ objectType: "text", text: text.replace(/\n?👉 .*$/, "").slice(0, 200), link: linkObj(tab), buttonTitle: btn });
+  } catch (e) { console.warn("카카오 공유 실패, 기본 공유로 전환", e); shareText(text); }
+}
+// 인증 카드 이미지 공유
+async function kakaoShareCard(blob, D){
+  const K = await loadKakao();
+  const file = new File([blob], `2pir-card-${Date.now()}.jpg`, { type: "image/jpeg" });
+  const up = await K.Share.uploadImage({ file: [file] });
+  const img = up.infos.original;
+  K.Share.sendDefault({ objectType: "feed",
+    content: { title: `${D.name} · ${D.week} 평균 ${fmt(D.steps)}보 ${D.ok ? "🎉 목표 달성!" : "💪"}`, description: `목표 ${D.pct}%${D.streak >= 2 ? ` · ${D.streak}주 연속` : ""} · 이파이알(2πr) 걷기동호회`,
+      imageUrl: img.url, imageWidth: img.width, imageHeight: img.height, link: linkObj("week") },
+    buttons: [{ title: "나도 인증하러 가기", link: linkObj("upload") }, { title: "주간 현황 보기", link: linkObj("week") }] });
 }
 
 /* ---------------- 실시간 구독 시작 ---------------- */
@@ -1923,6 +1965,7 @@ store.on(`${ROOT}/comments`, v => { comments = v || {}; renderBoard(); });
 store.on(`${ROOT}/polls`, v => { polls = v || {}; renderPolls(); });
 store.on(`${ROOT}/pollVotes`, v => { pollVotes = v || {}; renderPolls(); });
 adminLogin();
+setTimeout(() => loadKakao().catch(() => {}), 1500); // 공유 버튼 누를 때 바로 열리도록 미리 불러두기
 { const t = new URLSearchParams(location.search).get("tab"); if (t && document.querySelector(`nav button[data-tab="${t}"]`)) goTab(t); }
 </script>
 </body>
