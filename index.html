@@ -312,7 +312,7 @@
       <div class="hint">백업은 한 달에 한 번 정도 받아 두세요. 복원하면 현재 데이터가 백업 시점으로 바뀝니다.</div>
     </div>
   </section>
-  <div class="hint" style="text-align:center;margin-top:24px">버전 v1216-1 (일정 투표 추가)</div>
+  <div class="hint" style="text-align:center;margin-top:24px">버전 v1216-4 (인증 카드 25종)</div>
 </main>
 
 <div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
@@ -685,7 +685,7 @@ $("saveBtn").onclick = async () => {
     toast(steps >= m.goal ? "🎉 저장 완료! 목표 달성입니다" : "저장 완료! 다음 주도 화이팅");
     // 초기화
     thumbData = null; $("preview").style.display="none"; $("upSteps").value=""; $("ocrStatus").textContent=""; setDefaultPeriod(); updateJudge();
-    viewWeek = wk; renderWeek(); goTab("week");
+    viewWeek = wk; renderWeek(); goTab("week"); openCard(id, wk);
   } catch(e) { console.error(e); toast("저장 실패: 인터넷 연결을 확인해 주세요"); $("saveBtn").disabled=false; }
 };
 
@@ -765,9 +765,11 @@ async function openDetail(id, wk){
       캡처 기간: ${r.start.replaceAll("-",".")} ~ ${r.end.replaceAll("-",".")}<br>
       <span style="color:var(--sub);font-size:12px">저장: ${new Date(r.at).toLocaleString("ko-KR")}</span></div>
       <div id="mImg">${r.img?'<p class="hint">캡처 불러오는 중…</p>':'<p class="hint">사진 없이 직접 입력한 기록입니다.</p>'}</div>
+      <button class="btn" id="mCard" style="background:#fee500;color:#191919">🎨 인증 카드 만들기</button>
       ${ADMIN?`<button class="btn danger" id="mDel">이 기록 삭제 (관리자)</button>`:""}
       <button class="btn ghost" id="mClose">닫기</button>`;
     if (r.img) store.get(`${ROOT}/thumbs/${id}/${wk}`).then(src => { const el=$("mImg"); if (el) el.innerHTML = src ? `<img src="${src}" alt="인증 캡처">` : ""; });
+    $("mCard").onclick = () => openCard(id, wk);
     const del = $("mDel");
     if (del) del.onclick = async () => { if (!confirm("이 기록을 삭제할까요?")) return; await store.remove(`${ROOT}/records/${id}/${wk}`); await store.remove(`${ROOT}/thumbs/${id}/${wk}`); closeModal(); toast("삭제했습니다"); };
   }
@@ -1030,7 +1032,7 @@ function meetCard(id, mt, isNext){
     ${mt.memo ? `<div class="memo">${esc(mt.memo)}</div>` : ""}
     <div class="cnt">${past ? "출석" : "참석 예정"} <b>${n}명</b>${list.length ? ` / ${list.length}명` : ""} · 내 이름을 눌러 ${past ? "출석" : "참석"} 표시</div>
     <div class="chips">${list.map(([mid,m]) => `<button class="chip ${att[mid]?"on":""}" data-meet="${id}" data-mem="${mid}">${esc(m.name)}</button>`).join("") || '<span class="hint">회원을 먼저 등록해 주세요.</span>'}</div>
-    <div class="acts"><button class="btn small ghost" data-edit="${id}">수정</button>${ADMIN?`<button class="btn small danger" data-mdel="${id}">삭제</button>`:""}</div>
+    <div class="acts">${past?"":`<button class="btn small" style="background:#fee500;color:#191919" data-mshare="${id}">💬 카톡 공유</button>`}<button class="btn small ghost" data-edit="${id}">수정</button>${ADMIN?`<button class="btn small danger" data-mdel="${id}">삭제</button>`:""}</div>
   </div>`;
 }
 function renderMeet(){
@@ -1056,6 +1058,7 @@ function renderMeet(){
     const p = `${ROOT}/attend/${el.dataset.meet}/${el.dataset.mem}`;
     if (attend[el.dataset.meet]?.[el.dataset.mem]) await store.remove(p); else await store.set(p, true);
   });
+  document.querySelectorAll("[data-mshare]").forEach(b => b.onclick = () => shareText(meetShareText(b.dataset.mshare)));
   document.querySelectorAll("[data-edit]").forEach(el => el.onclick = () => {
     const m = meetings[el.dataset.edit]; editMeet = el.dataset.edit;
     $("mtDate").value = m.date; $("mtTime").value = m.time || ""; $("mtPlace").value = m.place || ""; $("mtMemo").value = m.memo || "";
@@ -1075,7 +1078,15 @@ $("mtSave").onclick = async () => {
   const date = $("mtDate").value; if (!date) { toast("날짜를 선택해 주세요"); return; }
   const data = { date, time: $("mtTime").value, place: $("mtPlace").value.trim(), memo: $("mtMemo").value.trim() };
   if (editMeet) { await store.set(`${ROOT}/meetings/${editMeet}`, { ...meetings[editMeet], ...data }); toast("일정을 수정했습니다"); }
-  else { await store.set(`${ROOT}/meetings/${newId()}`, { ...data, created: Date.now() }); toast("모임 일정을 등록했습니다"); }
+  else {
+    const mid = newId(); await store.set(`${ROOT}/meetings/${mid}`, { ...data, created: Date.now() });
+    if (date >= todayYmd()) {
+      openModal(`<h3 style="margin:0 0 6px">📅 모임을 등록했어요!</h3><div class="hint">단톡방에 알리고 참석 표시를 받아보세요.</div>
+        <div style="background:var(--gray-soft);border-radius:10px;padding:12px;margin-top:10px;font-size:13px;white-space:pre-wrap">${esc(meetShareText(mid))}</div>
+        <button class="btn" id="mtShare" style="background:#fee500;color:#191919">💬 카톡으로 공유하기</button><button class="btn ghost" id="mClose">나중에</button>`);
+      $("mtShare").onclick = async () => { await shareText(meetShareText(mid)); closeModal(); };
+    } else toast("모임 일정을 등록했습니다");
+  }
   resetMeetForm(); window.scrollTo(0,0);
 };
 
@@ -1173,6 +1184,7 @@ function pollCard(pid){
     <div class="pr">${top ? `<div style="font-weight:700;margin-bottom:2px">${closed?"🏆 최종 결과":"현재 순위"}</div>${top}` : `<span class="hint">아직 투표한 사람이 없습니다.</span>`}
       <div class="hint" style="margin-top:6px">응답 ${voters.length}/${list.length}명${notYet.length?` · 미응답: ${esc(notYet.join(", "))}`:""}</div></div>
     <div class="acts" style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+      <button class="btn small" style="background:#fee500;color:#191919" data-pshare="${pid}">💬 ${closed?"결과 공유":"카톡 공유"}</button>
       ${closed && ranked.length ? `<button class="btn small" data-pmeet="${pid}|${ranked[0].k}">📅 ${md2(ranked[0].k)}로 모임 등록</button>` : ""}
       ${canEdit && !closed ? `<button class="btn small ghost" data-pclose="${pid}">투표 마감</button>` : ""}
       ${canEdit && closed && !(p.deadline && Date.now() > p.deadline) ? `<button class="btn small ghost" data-preopen="${pid}">다시 열기</button>` : ""}
@@ -1199,6 +1211,7 @@ function renderPolls(){
     const path = `${ROOT}/pollVotes/${pid}/${mid}/${k}`;
     if (pollVotes[pid]?.[mid]?.[k]) await store.remove(path); else await store.set(path, true);
   });
+  document.querySelectorAll("[data-pshare]").forEach(b => b.onclick = () => shareText(pollShareText(b.dataset.pshare)));
   document.querySelectorAll("[data-pclose]").forEach(b => b.onclick = async () => { if (confirm("투표를 마감할까요?")) await store.set(`${ROOT}/polls/${b.dataset.pclose}/closed`, true); });
   document.querySelectorAll("[data-preopen]").forEach(b => b.onclick = () => store.set(`${ROOT}/polls/${b.dataset.preopen}/closed`, false));
   document.querySelectorAll("[data-pdel2]").forEach(b => b.onclick = async () => { if (!confirm("이 투표를 삭제할까요?")) return;
@@ -1236,10 +1249,661 @@ $("pollNew").onclick = () => {
       closed: false, created: Date.now(), by: members[$("pnBy").value]?.name || "" };
     if (!pollDays(p).length) { $("pnMsg").textContent = "선택 가능한 날짜가 없습니다."; return; }
     const id = newId(); try { localStorage.setItem(MY_POLLS, JSON.stringify([...myPolls(), id])); } catch {}
-    await store.set(`${ROOT}/polls/${id}`, p); closeModal(); toast("일정 투표를 만들었습니다");
+    await store.set(`${ROOT}/polls/${id}`, p);
+    openModal(`<h3 style="margin:0 0 6px">🗳 투표를 만들었어요!</h3><div class="hint">단톡방에 알리면 회원들이 링크를 눌러 바로 투표할 수 있어요.</div>
+      <div style="background:var(--gray-soft);border-radius:10px;padding:12px;margin-top:10px;font-size:13px;white-space:pre-wrap">${esc(pollShareText(id))}</div>
+      <button class="btn" id="pnShare" style="background:#fee500;color:#191919">💬 카톡으로 공유하기</button><button class="btn ghost" id="mClose">나중에</button>`);
+    $("pnShare").onclick = async () => { await shareText(pollShareText(id)); closeModal(); };
   };
 };
 setInterval(() => { if (Object.values(polls).some(p => !p.closed && p.deadline && Date.now() > p.deadline)) renderPolls(); }, 60000); // 마감 시간 지나면 자동 갱신
+
+/* ================================================================
+   카톡 공유 (폰: 공유창 → 카카오톡 선택 / PC: 클립보드 복사)
+   ================================================================ */
+const siteLink = tab => location.origin + location.pathname + (tab ? `?tab=${tab}` : "");
+async function shareText(text){
+  if (navigator.share && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) {
+    try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(text); toast("복사했어요! 단톡방에 붙여넣으세요"); }
+  catch { prompt("아래 내용을 복사해서 단톡방에 붙여넣으세요", text); }
+}
+const dlText = ms => { const d = new Date(ms); return `${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]}) ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+function pollShareText(pid){
+  const p = polls[pid], { ranked, voters } = pollTally(pid);
+  if (isClosed(p)) {
+    const top = ranked.slice(0,3).map((r,i) => `${["🥇","🥈","🥉"][i]} ${md2(r.k)} ${r.n}명`).join("\n");
+    return `🗳 [이파이알] ${p.title} 결과\n${top || "투표한 사람이 없어요"}\n(응답 ${voters.length}명)\n👉 ${siteLink("meet")}`;
+  }
+  return `🗳 [이파이알] ${p.title}\n기간: ${md2(p.start)} ~ ${md2(p.end)}${p.noWeekend?" (주말 제외)":""}\n${p.deadline?`마감: ${dlText(p.deadline)}\n`:""}가능한 날짜 모두 눌러주세요!\n👉 ${siteLink("meet")}`;
+}
+function meetShareText(id){
+  const m = meetings[id], n = Object.values(attend[id] || {}).filter(Boolean).length;
+  return `📅 [이파이알] 정기모임 안내\n일시: ${meetWhen(m)}\n${m.place?`장소: ${m.place}\n`:""}${m.memo?`${m.memo}\n`:""}참석하시면 이름 눌러주세요! (현재 ${n}명)\n👉 ${siteLink("meet")}`;
+}
+
+/* ================================================================
+   인증 카드 이미지 (누를 때마다 디자인·색·문구가 바뀜)
+   ================================================================ */
+const CW = 1080, CH = 1350;
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const FONT = (w, px) => `${w} ${px}px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+function rr(ctx, x, y, w, h, r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function fitText(ctx, text, maxW, weight, px, min = 24){ let s = px; ctx.font = FONT(weight, s); while (ctx.measureText(text).width > maxW && s > min) { s -= 2; ctx.font = FONT(weight, s); } return s; }
+function txt(ctx, t, x, y, { w = 700, px = 40, color = "#fff", align = "left", max = 0, base = "alphabetic" } = {}){
+  ctx.textAlign = align; ctx.textBaseline = base; ctx.fillStyle = color;
+  if (max) fitText(ctx, t, max, w, px); else ctx.font = FONT(w, px);
+  ctx.fillText(t, x, y);
+}
+function cardData(id, wk){
+  const m = members[id], r = records[id][wk];
+  const pct = Math.round(r.avg / r.goal * 100), dayKm = r.avg * 0.7 / 1000, weekKm = dayKm * 7;
+  const ok = r.ok, streak = streakAt(id, wk), wn = weekNo(wk);
+  const s = parseYmd(r.start), e = parseYmd(r.end);
+  const okP = ["이번 주도 해냈다!", "목표 정복 완료", "다리가 열일했습니다", "원 한 바퀴 더, 완주!", "꾸준함이 재능이다", "오늘의 나, 칭찬해", "걸음이 쌓여 길이 된다", "이 기세 그대로 다음 주도!"];
+  const bigP = ["이 정도면 걷기 장인", "목표가 너무 쉬웠나요?", "신발 밑창 괜찮으세요?", "걸음 수 폭주 중"];
+  const missP = [`목표까지 ${fmt(r.goal - r.avg)}보, 다음 주 역전각`, "쉬어가는 주도 기록이다", "천천히 가도 멈추지만 않으면 된다", "다음 주엔 한 정거장 먼저 내리기", "걸은 만큼은 내 거다"];
+  const facts = [
+    `일주일 약 ${weekKm.toFixed(1)}km 이동`,
+    `운동장 트랙 약 ${Math.round(weekKm * 1000 / 400)}바퀴`,
+    `마라톤 풀코스의 ${Math.round(weekKm / 42.195 * 100)}%`,
+    `하루 평균 약 ${dayKm.toFixed(1)}km`,
+    `지구 둘레의 ${(weekKm / 40075 * 100).toFixed(3)}%`
+  ];
+  const hist = []; for (let k = 5; k >= 0; k--) { const w2 = ymd(addDays(parseYmd(wk), -7*k)); hist.push(records[id]?.[w2]?.avg ?? null); }
+  return { hist, name: m.name, steps: r.avg, goal: r.goal, pct, ok, streak, dayKm, weekKm,
+    week: `${wn.m}월 ${wn.n}주차`, year: wn.y, wcode: `${wn.m}-${wn.n}`, period: `${s.getMonth()+1}.${s.getDate()} ~ ${e.getMonth()+1}.${e.getDate()}`,
+    phrase: ok ? (pct >= 150 && Math.random() < 0.6 ? pick(bigP) : pick(okP)) : pick(missP),
+    fact: pick(facts), facts };
+}
+const SITE = () => location.host ? location.host + location.pathname.replace(/index\.html$/, "") : "2pir";
+
+/* ---- 1. 그라데이션 링 ---- */
+function tRing(ctx, D){
+  const pal = pick([["#ff7e5f","#feb47b"],["#6a11cb","#2575fc"],["#11998e","#38ef7d"],["#fc466b","#3f5efb"],["#f7971e","#ffd200"],["#ee0979","#ff6a00"],["#00b09b","#96c93d"]]);
+  const g = ctx.createLinearGradient(0, 0, CW, CH); g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); ctx.fillStyle = g; ctx.fillRect(0, 0, CW, CH);
+  ctx.globalAlpha = 0.12; ctx.fillStyle = "#fff";
+  for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(Math.random()*CW, Math.random()*CH, 60 + Math.random()*200, 0, Math.PI*2); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  txt(ctx, "이파이알 2πr · WEEKLY WALK", 80, 120, { w: 700, px: 34, color: "rgba(255,255,255,.85)" });
+  txt(ctx, `${D.name}`, 80, 215, { w: 900, px: 86, max: 920 });
+  txt(ctx, `${D.year} ${D.week} · ${D.period}`, 80, 275, { w: 500, px: 34, color: "rgba(255,255,255,.85)" });
+  const cx = CW/2, cy = 690, R = 270;
+  ctx.lineCap = "round"; ctx.lineWidth = 46; ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI*2); ctx.stroke();
+  const p1 = Math.min(D.pct, 100) / 100; ctx.strokeStyle = "#fff"; ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI/2, -Math.PI/2 + Math.PI*2*p1); ctx.stroke();
+  if (D.pct > 100) { ctx.lineWidth = 22; ctx.strokeStyle = "#ffe27a"; ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI/2, -Math.PI/2 + Math.PI*2*Math.min((D.pct-100)/100, 1)); ctx.stroke(); }
+  txt(ctx, fmt(D.steps), cx, cy + 20, { w: 900, px: 150, align: "center", max: 430 });
+  txt(ctx, "주간 평균 걸음", cx, cy + 85, { w: 600, px: 36, align: "center", color: "rgba(255,255,255,.9)" });
+  txt(ctx, `${D.pct}%`, cx, cy - 110, { w: 800, px: 48, align: "center", color: "rgba(255,255,255,.95)" });
+  txt(ctx, D.phrase, CW/2, 1080, { w: 800, px: 54, align: "center", max: 940 });
+  const chips = [`목표 ${fmt(D.goal)}보`, D.ok ? "✅ 달성" : "💪 도전 중", ...(D.streak >= 2 ? [`🔥 ${D.streak}주 연속`] : [])];
+  ctx.font = FONT(700, 34); let tw = chips.reduce((a,c) => a + ctx.measureText(c).width + 60, -20), x = (CW - tw) / 2;
+  chips.forEach(c => { const w = ctx.measureText(c).width + 40; ctx.fillStyle = "rgba(255,255,255,.22)"; rr(ctx, x, 1130, w, 64, 32); ctx.fill(); txt(ctx, c, x + w/2, 1173, { w: 700, px: 34, align: "center" }); x += w + 20; });
+  txt(ctx, `👣 ${D.fact}`, CW/2, 1262, { w: 500, px: 32, align: "center", color: "rgba(255,255,255,.9)" });
+}
+
+/* ---- 2. 네온 ---- */
+function tNeon(ctx, D){
+  const c = pick(["#39ff14","#00e5ff","#ff2bd6","#ffe600","#ff5e3a","#9d7bff"]);
+  ctx.fillStyle = "#07090d"; ctx.fillRect(0, 0, CW, CH);
+  ctx.strokeStyle = "rgba(255,255,255,.05)"; ctx.lineWidth = 2;
+  for (let x = 0; x <= CW; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CH); ctx.stroke(); }
+  for (let y = 0; y <= CH; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CW, y); ctx.stroke(); }
+  const glow = (f) => { ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 40; f(); ctx.shadowBlur = 12; f(); ctx.restore(); };
+  txt(ctx, "2πr // STEP REPORT", 80, 130, { w: 800, px: 36, color: c });
+  txt(ctx, `${D.year} ${D.week}  ${D.period}`, 80, 185, { w: 500, px: 32, color: "rgba(255,255,255,.6)" });
+  glow(() => txt(ctx, D.name, 80, 340, { w: 900, px: 110, color: "#fff", max: 920 }));
+  txt(ctx, "WEEKLY AVG", 80, 520, { w: 800, px: 40, color: "rgba(255,255,255,.55)" });
+  glow(() => txt(ctx, fmt(D.steps), 70, 720, { w: 900, px: 240, color: c, max: 940 }));
+  txt(ctx, "STEPS", 86, 790, { w: 800, px: 44, color: "#fff" });
+  const bx = 80, by = 880, bw = CW - 160, bh = 34;
+  ctx.fillStyle = "rgba(255,255,255,.1)"; rr(ctx, bx, by, bw, bh, 17); ctx.fill();
+  glow(() => { ctx.fillStyle = c; rr(ctx, bx, by, Math.max(bh, bw * Math.min(D.pct, 100) / 100), bh, 17); ctx.fill(); });
+  txt(ctx, `GOAL ${fmt(D.goal)}`, bx, by + 90, { w: 700, px: 34, color: "rgba(255,255,255,.7)" });
+  txt(ctx, `${D.pct}%`, bx + bw, by + 90, { w: 900, px: 40, color: c, align: "right" });
+  glow(() => txt(ctx, D.ok ? "ACHIEVED ✦" : "KEEP GOING ›", 80, 1130, { w: 900, px: 76, color: D.ok ? c : "#fff" }));
+  txt(ctx, D.phrase + (D.streak >= 2 ? `  ·  ${D.streak}주 연속` : ""), 80, 1205, { w: 600, px: 38, color: "#fff", max: 920 });
+  txt(ctx, `> ${D.fact}`, 80, 1270, { w: 500, px: 30, color: "rgba(255,255,255,.55)" });
+}
+
+/* ---- 3. 도장 ---- */
+function tStamp(ctx, D){
+  const bg = pick(["#f6f1e7","#eef3ee","#f3eef6","#eef1f6"]), ink = "#23221f";
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+  ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.strokeRect(50, 50, CW - 100, CH - 100); ctx.lineWidth = 1.5; ctx.strokeRect(66, 66, CW - 132, CH - 132);
+  txt(ctx, "WALKING RECORD", 110, 170, { w: 800, px: 30, color: ink });
+  txt(ctx, `No. ${D.year}-${D.wcode}`, CW - 110, 170, { w: 500, px: 30, color: ink, align: "right" });
+  ctx.fillStyle = ink; ctx.fillRect(110, 200, CW - 220, 3);
+  txt(ctx, `${D.name} 님`, 110, 330, { w: 800, px: 76, color: ink, max: 700 });
+  txt(ctx, `${D.week} (${D.period})의 주간 평균`, 110, 400, { w: 500, px: 36, color: "#6a675f" });
+  txt(ctx, fmt(D.steps), 100, 680, { w: 900, px: 260, color: ink, max: 860 });
+  txt(ctx, "보", 110 + Math.min(860, (ctx.measureText(fmt(D.steps)).width)) + 20, 680, { w: 700, px: 80, color: ink });
+  const rows = [["목표", `${fmt(D.goal)}보`], ["달성률", `${D.pct}%`], ["연속 달성", D.streak ? `${D.streak}주` : "-"], ["이동 거리", `약 ${D.weekKm.toFixed(1)}km`]];
+  rows.forEach(([k, v], i) => { const y = 800 + i * 78; ctx.fillStyle = "rgba(0,0,0,.12)"; ctx.fillRect(110, y + 22, CW - 220, 2);
+    txt(ctx, k, 110, y, { w: 500, px: 36, color: "#6a675f" }); txt(ctx, v, CW - 110, y, { w: 800, px: 40, color: ink, align: "right" }); });
+  txt(ctx, `“${D.phrase}”`, 110, 1180, { w: 700, px: 42, color: ink, max: 610 });
+  txt(ctx, "이파이알(2πr) 걷기동호회", 110, 1240, { w: 500, px: 28, color: "#6a675f" });
+  const col = D.ok ? "#d32f2f" : "#1f5fbf";
+  ctx.save(); ctx.translate(CW - 220, 1165); ctx.rotate((-12 - Math.random()*10) * Math.PI/180); ctx.globalAlpha = 0.85;
+  ctx.strokeStyle = col; ctx.lineWidth = 11; ctx.beginPath(); ctx.arc(0, 0, 118, 0, Math.PI*2); ctx.stroke();
+  ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, 97, 0, Math.PI*2); ctx.stroke();
+  txt(ctx, D.ok ? "달성" : "도전중", 0, 20, { w: 900, px: D.ok ? 76 : 54, color: col, align: "center" });
+  txt(ctx, "2πr", 0, -54, { w: 800, px: 26, color: col, align: "center" });
+  txt(ctx, D.week, 0, 72, { w: 700, px: 22, color: col, align: "center" });
+  ctx.restore();
+}
+
+/* ---- 4. 탑승권 ---- */
+function tTicket(ctx, D){
+  const pal = pick([["#1c3d6e","#ffcf4a"],["#2d2a6e","#ff8a65"],["#0f5257","#ffd166"],["#5b2a86","#7ce7c9"],["#1f2937","#f87171"]]);
+  ctx.fillStyle = pal[0]; ctx.fillRect(0, 0, CW, CH);
+  ctx.globalAlpha = .08; ctx.fillStyle = "#fff"; for (let i = 0; i < 40; i++) ctx.fillRect(Math.random()*CW, Math.random()*CH, 3, 3); ctx.globalAlpha = 1;
+  const x = 90, y = 130, w = CW - 180, h = 1090;
+  ctx.fillStyle = "#fff"; rr(ctx, x, y, w, h, 36); ctx.fill();
+  ctx.fillStyle = pal[0]; ctx.beginPath(); ctx.arc(x, y + 760, 40, 0, Math.PI*2); ctx.arc(x + w, y + 760, 40, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = pal[1]; rr(ctx, x, y, w, 150, 36); ctx.fill(); ctx.fillRect(x, y + 110, w, 40);
+  txt(ctx, "2πr AIRLINES", x + 50, y + 92, { w: 900, px: 48, color: pal[0] });
+  txt(ctx, "BOARDING PASS", x + w - 50, y + 90, { w: 700, px: 30, color: pal[0], align: "right" });
+  const dark = "#1f2328", gray = "#8a9099";
+  txt(ctx, "FROM", x + 60, y + 240, { w: 700, px: 26, color: gray }); txt(ctx, "TO", x + w - 60, y + 240, { w: 700, px: 26, color: gray, align: "right" });
+  txt(ctx, "0보", x + 60, y + 330, { w: 900, px: 80, color: dark }); txt(ctx, fmt(D.steps), x + w - 60, y + 330, { w: 900, px: 80, color: dark, align: "right", max: 380 });
+  txt(ctx, "✈", x + w/2, y + 318, { w: 400, px: 70, color: pal[1] === "#ffcf4a" ? "#e0a800" : pal[1], align: "center" });
+  ctx.setLineDash([10, 12]); ctx.strokeStyle = "#cfd4da"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 230, y + 300); ctx.lineTo(x + w/2 - 60, y + 300); ctx.moveTo(x + w/2 + 60, y + 300); ctx.lineTo(x + w - 300, y + 300); ctx.stroke(); ctx.setLineDash([]);
+  txt(ctx, D.period, x + 60, y + 385, { w: 500, px: 28, color: gray });
+  const f = [["PASSENGER", D.name], ["FLIGHT", `2πr ${D.wcode}`], ["DISTANCE", `${D.weekKm.toFixed(1)}km`], ["GATE (달성률)", `${D.pct}%`], ["SEAT (연속)", D.streak ? `${D.streak}주` : "-"], ["CLASS", D.ok ? "GOAL ✓" : "STANDBY"]];
+  f.forEach(([k, v], i) => { const cx = x + 60 + (i % 2) * (w/2), cy = y + 470 + Math.floor(i / 2) * 105;
+    txt(ctx, k, cx, cy, { w: 700, px: 24, color: gray }); txt(ctx, v, cx, cy + 52, { w: 800, px: 42, color: dark, max: w/2 - 80 }); });
+  ctx.setLineDash([14, 12]); ctx.strokeStyle = "#cfd4da"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 60, y + 760); ctx.lineTo(x + w - 60, y + 760); ctx.stroke(); ctx.setLineDash([]);
+  txt(ctx, D.phrase, x + 60, y + 860, { w: 800, px: 44, color: dark, max: w - 120 });
+  txt(ctx, `목표 ${fmt(D.goal)}보 · ${D.fact}`, x + 60, y + 915, { w: 500, px: 28, color: gray, max: w - 120 });
+  let bxp = x + 60; ctx.fillStyle = dark; while (bxp < x + w - 60) { const bw = 3 + Math.floor(Math.random()*9); ctx.fillRect(bxp, y + 960, bw, 90); bxp += bw + 3 + Math.floor(Math.random()*7); }
+  txt(ctx, "이파이알(2πr) 걷기동호회", CW/2, CH - 60, { w: 600, px: 30, color: "rgba(255,255,255,.75)", align: "center" });
+}
+
+/* ---- 5. 레트로 게임 ---- */
+function tGame(ctx, D){
+  const pal = pick([["#1a1c2c","#41a6f6","#ffcd75"],["#0f0f23","#a7f070","#ef7d57"],["#22103a","#ff77a8","#29adff"],["#1b2632","#73eff7","#ffcd75"]]);
+  const PX = (w, px) => `${w} ${px}px "Courier New", ui-monospace, monospace`;
+  ctx.fillStyle = pal[0]; ctx.fillRect(0, 0, CW, CH);
+  ctx.fillStyle = "rgba(255,255,255,.04)"; for (let y = 0; y < CH; y += 8) ctx.fillRect(0, y, CW, 3);
+  for (let i = 0; i < 50; i++) { ctx.fillStyle = Math.random() < .5 ? pal[1] : "#fff"; ctx.globalAlpha = .5; const s = Math.random() < .2 ? 8 : 4; ctx.fillRect(Math.floor(Math.random()*CW/4)*4, Math.floor(Math.random()*CH/4)*4, s, s); } ctx.globalAlpha = 1;
+  const T = (t, x, y, px, col, al = "left", w = 900) => { ctx.font = PX(w, px); ctx.textAlign = al; ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#000"; ctx.fillText(t, x + 6, y + 6); ctx.fillStyle = col; ctx.fillText(t, x, y); };
+  T("2πr QUEST", 80, 130, 40, pal[1]); T(`${D.week}`, CW - 80, 130, 36, "#fff", "right");
+  T(D.ok ? "LEVEL UP!" : "CONTINUE?", CW/2, 330, D.ok ? 130 : 112, pal[2], "center");
+  ctx.font = FONT(900, 70); ctx.textAlign = "center"; ctx.fillStyle = "#fff"; fitText(ctx, `PLAYER: ${D.name}`, 900, 900, 66); ctx.fillText(`PLAYER: ${D.name}`, CW/2, 450);
+  const bx = 100, by = 540, n = 10, gap = 10, bw = (CW - 200 - gap*(n-1)) / n, fill = Math.min(n, Math.round(D.pct / 10));
+  T("HP", bx, by - 18, 34, "#fff");
+  for (let i = 0; i < n; i++) { ctx.fillStyle = "#000"; ctx.fillRect(bx + i*(bw+gap) + 6, by + 6, bw, 70); ctx.fillStyle = i < fill ? (D.ok ? pal[1] : pal[2]) : "rgba(255,255,255,.15)"; ctx.fillRect(bx + i*(bw+gap), by, bw, 70); }
+  T(`${D.pct}%`, CW - 100, by + 140, 44, pal[2], "right");
+  T("EXP", bx, 790, 40, "rgba(255,255,255,.7)");
+  T(`+${fmt(D.steps)}`, bx, 930, 150, "#fff");
+  ctx.font = FONT(700, 40); ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.fillText(`목표 ${fmt(D.goal)}보 · ${D.streak >= 2 ? `COMBO x${D.streak}` : D.ok ? "CLEAR" : "RETRY"}`, bx, 1010);
+  const stars = D.pct >= 150 ? 3 : D.pct >= 100 ? 2 : D.pct >= 70 ? 1 : 0;
+  ctx.font = PX(900, 90); ctx.textAlign = "center"; for (let i = 0; i < 3; i++) { ctx.fillStyle = i < stars ? pal[2] : "rgba(255,255,255,.18)"; ctx.fillText("★", CW/2 - 130 + i*130, 1145); }
+  ctx.font = FONT(700, 38); ctx.fillStyle = "#fff"; fitText(ctx, D.phrase, 900, 700, 38); ctx.fillText(D.phrase, CW/2, 1230);
+  ctx.font = FONT(500, 28); ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.fillText(`> ${D.fact}`, CW/2, 1285);
+}
+
+/* ---- 6. 상장 ---- */
+function tAward(ctx, D){
+  const gold = pick(["#b8860b","#9c6b1e","#7a5c2e","#2f5d50","#2c4a7a"]);
+  ctx.fillStyle = "#fffdf7"; ctx.fillRect(0, 0, CW, CH);
+  ctx.strokeStyle = gold; ctx.lineWidth = 18; ctx.strokeRect(40, 40, CW - 80, CH - 80); ctx.lineWidth = 3; ctx.strokeRect(78, 78, CW - 156, CH - 156);
+  for (const [cx, cy] of [[78,78],[CW-78,78],[78,CH-78],[CW-78,CH-78]]) { ctx.fillStyle = gold; ctx.beginPath(); ctx.arc(cx, cy, 16, 0, Math.PI*2); ctx.fill(); }
+  const title = D.ok ? (D.pct >= 150 ? "걸음왕상" : D.streak >= 3 ? "개근상" : "목표달성상") : pick(["도전상", "성실상", "노력상"]);
+  txt(ctx, "상    장", CW/2, 270, { w: 900, px: 120, color: "#1d1d1d", align: "center" });
+  txt(ctx, `제 ${D.year}-${D.wcode} 호`, 140, 170, { w: 500, px: 28, color: "#555" });
+  txt(ctx, title, CW/2, 390, { w: 800, px: 56, color: gold, align: "center" });
+  txt(ctx, `성명   ${D.name}`, 160, 520, { w: 800, px: 52, color: "#1d1d1d", max: 760 });
+  const body = D.ok
+    ? [`위 사람은 ${D.week}(${D.period}) 동안`, `주간 평균 ${fmt(D.steps)}보를 걸어`, `목표의 ${D.pct}%를 달성하였기에`, `이 상장을 수여합니다.`]
+    : [`위 사람은 ${D.week}(${D.period}) 동안`, `주간 평균 ${fmt(D.steps)}보를 걸으며`, `목표를 향해 성실히 노력하였기에`, `이 상장을 수여합니다.`];
+  body.forEach((l, i) => txt(ctx, l, CW/2, 660 + i * 82, { w: 600, px: 46, color: "#2a2a2a", align: "center", max: 860 }));
+  const now = new Date();
+  txt(ctx, `${now.getFullYear()}년 ${now.getMonth()+1}월 ${now.getDate()}일`, CW/2, 1060, { w: 600, px: 40, color: "#333", align: "center" });
+  txt(ctx, "이파이알(2πr) 걷기동호회장", CW/2 - 80, 1170, { w: 800, px: 48, color: "#1d1d1d", align: "center" });
+  ctx.save(); ctx.translate(CW/2 + 320, 1152); ctx.rotate(-0.08); ctx.globalAlpha = .82;
+  ctx.fillStyle = "#c62828"; rr(ctx, -62, -62, 124, 124, 14); ctx.fill();
+  ctx.fillStyle = "#fffdf7"; ctx.font = FONT(900, 44); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("2πr", 0, -18); ctx.font = FONT(900, 36); ctx.fillText("인", 0, 32);
+  ctx.restore();
+  txt(ctx, `* ${D.fact}`, CW/2, 1250, { w: 500, px: 26, color: "#8a8a8a", align: "center" });
+}
+
+/* ---- 공통 보조 ---- */
+const MONO = (w, px) => `${w} ${px}px "Courier New", ui-monospace, monospace`;
+const SERIF = (w, px) => `${w} ${px}px "Noto Serif KR", "Nanum Myeongjo", "Batang", serif`;
+const grade = p => p >= 150 ? "A+" : p >= 120 ? "A" : p >= 100 ? "B+" : p >= 85 ? "B" : p >= 70 ? "C" : "D";
+function fillBg(ctx, a, b){ if (!b) { ctx.fillStyle = a; } else { const g = ctx.createLinearGradient(0, 0, CW, CH); g.addColorStop(0, a); g.addColorStop(1, b); ctx.fillStyle = g; } ctx.fillRect(0, 0, CW, CH); }
+function barcode(ctx, x, y, w, h, col){ let p = x; ctx.fillStyle = col; while (p < x + w) { const bw = 2 + Math.floor(Math.random()*8); ctx.fillRect(p, y, bw, h); p += bw + 3 + Math.floor(Math.random()*6); } }
+function line(ctx, x1, y1, x2, y2, col, w = 2, dash){ ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = w; if (dash) ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore(); }
+function circle(ctx, x, y, r, fill, stroke, lw = 4){ ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); } }
+function rot(ctx, x, y, deg, f){ ctx.save(); ctx.translate(x, y); ctx.rotate(deg * Math.PI / 180); f(); ctx.restore(); }
+
+/* ---- 7. 영수증 ---- */
+function tReceipt(ctx, D){
+  fillBg(ctx, pick(["#ffd6e0","#c9e4ff","#d4f5d4","#fff0b3","#e5d4ff"]));
+  const x = 200, w = 680, y = 90, h = 1150, ink = "#2b2b2b";
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.18)"; ctx.shadowBlur = 30; ctx.fillStyle = "#fffefa";
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h);
+  for (let i = 0; i <= 20; i++) ctx.lineTo(x + w - i * (w/20), y + h + (i % 2 ? 0 : 18));
+  ctx.closePath(); ctx.fill(); ctx.restore();
+  const T = (t, xx, yy, px, al = "left", w2 = 700) => { ctx.font = MONO(w2, px); ctx.textAlign = al; ctx.fillStyle = ink; ctx.fillText(t, xx, yy); };
+  T("2πr WALK MART", CW/2, y + 100, 46, "center", 900);
+  T("이파이알 걷기동호회 · 영수증", CW/2, y + 150, 26, "center");
+  T(`${D.year} ${D.week} (${D.period})`, CW/2, y + 195, 26, "center");
+  line(ctx, x + 40, y + 230, x + w - 40, y + 230, ink, 3, [8, 8]);
+  const rows = [["회원", D.name], ["주간 평균 걸음", `${fmt(D.steps)}보`], ["목표", `${fmt(D.goal)}보`], ["달성률", `${D.pct}%`], ["연속 달성", D.streak ? `${D.streak}주` : "-"], ["이동 거리", `${D.weekKm.toFixed(1)}km`], ["소모 칼로리", `약 ${fmt(Math.round(D.steps * 7 * 0.04))}kcal`]];
+  rows.forEach(([k, v], i) => { const yy = y + 300 + i * 62; T(k, x + 50, yy, 30); ctx.font = MONO(800, 30); ctx.textAlign = "right"; ctx.fillStyle = ink; ctx.fillText(v, x + w - 50, yy, 330); });
+  line(ctx, x + 40, y + 750, x + w - 40, y + 750, ink, 3, [8, 8]);
+  T("TOTAL", x + 50, y + 830, 46, "left", 900); T(D.ok ? "달성 ✓" : "도전 중", x + w - 50, y + 830, 46, "right", 900);
+  ctx.font = FONT(600, 32); ctx.textAlign = "center"; ctx.fillStyle = ink; fitText(ctx, D.phrase, w - 100, 600, 32); ctx.fillText(D.phrase, CW/2, y + 910);
+  barcode(ctx, x + 90, y + 960, w - 180, 90, ink);
+  T("*** THANK YOU FOR WALKING ***", CW/2, y + 1100, 24, "center");
+}
+
+/* ---- 8. 신문 1면 ---- */
+function tNews(ctx, D){
+  const paper = pick(["#f4efe4","#efeae0","#f7f3ea"]), ink = "#1b1b1b";
+  fillBg(ctx, paper);
+  ctx.font = SERIF(900, 120); ctx.textAlign = "center"; ctx.fillStyle = ink; ctx.fillText("2πr 일보", CW/2, 175);
+  line(ctx, 60, 205, CW - 60, 205, ink, 5); line(ctx, 60, 268, CW - 60, 268, ink, 2);
+  txt(ctx, `${D.year}년 ${D.week} · 걷기동호회 특별판`, 70, 250, { w: 600, px: 28, color: ink });
+  txt(ctx, "제 2πr 호", CW - 70, 250, { w: 600, px: 28, color: ink, align: "right" });
+  const head = D.ok ? pick([`${D.name}, 주간 평균 ${fmt(D.steps)}보 돌파`, `${D.name}, 목표 ${D.pct}% '완벽 달성'`, `[속보] ${D.name} 걸음 신기록`]) : pick([`${D.name}, ${fmt(D.steps)}보로 선전`, `${D.name} "다음 주 역전 노린다"`]);
+  ctx.font = SERIF(900, 78); ctx.textAlign = "left"; ctx.fillStyle = ink; fitText(ctx, head, CW - 140, 900, 78); ctx.font = SERIF(900, parseInt(ctx.font.match(/\d+(?=px)/)[0])); ctx.fillText(head, 70, 380);
+  txt(ctx, `"${D.phrase}" … 동호회 내 화제`, 70, 445, { w: 500, px: 36, color: "#444", max: CW - 140 });
+  ctx.fillStyle = "#d9d2c3"; ctx.fillRect(70, 490, 560, 440);
+  ctx.fillStyle = ink; ctx.font = SERIF(900, 140); ctx.textAlign = "center"; fitText(ctx, fmt(D.steps), 520, 900, 140); ctx.font = SERIF(900, parseInt(ctx.font.match(/\d+(?=px)/)[0])); ctx.fillText(fmt(D.steps), 350, 730);
+  txt(ctx, "▲ 이번 주 평균 걸음 수", 350, 800, { w: 600, px: 30, color: "#333", align: "center" });
+  txt(ctx, `목표 대비 ${D.pct}%`, 350, 870, { w: 800, px: 40, color: D.ok ? "#b3261e" : "#1f4f99", align: "center" });
+  const body = [`[청주=2πr일보] ${D.name} 회원이`, `${D.period} 기간 동안 하루`, `평균 ${fmt(D.steps)}보를 걸은 것으로`, `집계됐다. 이는 목표(${fmt(D.goal)}보)`, `대비 ${D.pct}% 수준이다.`, D.streak >= 2 ? `특히 ${D.streak}주 연속 달성으로` : `동호회 관계자는 "꾸준함이`, D.streak >= 2 ? `꾸준함을 입증했다.` : `가장 중요하다"고 밝혔다.`];
+  body.forEach((l, i) => txt(ctx, l, 660, 520 + i * 58, { w: 500, px: 28, color: ink, max: 360 }));
+  line(ctx, 60, 965, CW - 60, 965, ink, 2);
+  txt(ctx, "오늘의 걸음 상식", 70, 1030, { w: 800, px: 34, color: ink });
+  D.facts.slice(0, 3).forEach((f, i) => txt(ctx, `· ${f}`, 70, 1090 + i * 52, { w: 500, px: 30, color: "#333" }));
+  line(ctx, 60, 1260, CW - 60, 1260, ink, 5);
+  txt(ctx, "이파이알(2πr) 걷기동호회 발행", CW/2, 1305, { w: 600, px: 26, color: "#555", align: "center" });
+}
+
+/* ---- 9. 스포츠 카드 ---- */
+function tSportsCard(ctx, D){
+  const pal = pick([["#141e30","#243b55"],["#232526","#414345"],["#1f1c2c","#928dab"],["#0f2027","#2c5364"]]);
+  fillBg(ctx, pal[0], pal[1]);
+  const x = 140, y = 110, w = CW - 280, h = CH - 220;
+  const holo = ctx.createLinearGradient(x, y, x + w, y + h); ["#ff6ec4","#7873f5","#4ade80","#facc15","#ff6ec4"].forEach((c, i) => holo.addColorStop(i/4, c));
+  ctx.fillStyle = holo; rr(ctx, x, y, w, h, 40); ctx.fill();
+  ctx.fillStyle = "#111827"; rr(ctx, x + 18, y + 18, w - 36, h - 36, 28); ctx.fill();
+  const rare = D.pct >= 150 ? "LEGEND" : D.pct >= 120 ? "EPIC" : D.pct >= 100 ? "RARE" : "COMMON";
+  txt(ctx, rare, x + 60, y + 100, { w: 900, px: 40, color: "#facc15" });
+  txt(ctx, `#${D.wcode}`, x + w - 60, y + 100, { w: 700, px: 34, color: "#9ca3af", align: "right" });
+  const g = ctx.createRadialGradient(CW/2, y + 380, 20, CW/2, y + 380, 220); g.addColorStop(0, "#60a5fa"); g.addColorStop(1, "#1e3a8a");
+  circle(ctx, CW/2, y + 380, 200, g, "#facc15", 8);
+  txt(ctx, D.name.slice(0, 1), CW/2, y + 380, { w: 900, px: 200, color: "#fff", align: "center", base: "middle" });
+  txt(ctx, D.name, CW/2, y + 680, { w: 900, px: 64, color: "#fff", align: "center", max: w - 120 });
+  txt(ctx, "2πr WALKER", CW/2, y + 730, { w: 600, px: 28, color: "#9ca3af", align: "center" });
+  const st = [["STEP", fmt(D.steps)], ["GOAL%", D.pct], ["COMBO", D.streak], ["KM", D.weekKm.toFixed(0)]];
+  st.forEach(([k, v], i) => { const cx = x + 60 + (i % 2) * (w/2 - 30), cy = y + 800 + Math.floor(i/2) * 120;
+    ctx.fillStyle = "rgba(255,255,255,.07)"; rr(ctx, cx, cy, w/2 - 90, 100, 16); ctx.fill();
+    txt(ctx, k, cx + 24, cy + 40, { w: 700, px: 24, color: "#9ca3af" }); txt(ctx, String(v), cx + 24, cy + 86, { w: 900, px: 40, color: "#fff" }); });
+  const stars = D.pct >= 150 ? 5 : D.pct >= 120 ? 4 : D.pct >= 100 ? 3 : D.pct >= 80 ? 2 : 1;
+  for (let k = 0; k < 5; k++) txt(ctx, "★", CW/2 + (k - 2) * 62, y + h - 50, { w: 900, px: 50, color: k < stars ? "#facc15" : "rgba(255,255,255,.18)", align: "center" });
+}
+
+/* ---- 10. 걸음 날씨 ---- */
+function tWeather(ctx, D){
+  const sunny = D.pct >= 100, cloudy = D.pct >= 70 && !sunny;
+  fillBg(ctx, sunny ? "#4facfe" : cloudy ? "#8e9eab" : "#3a4a5c", sunny ? "#00f2fe" : cloudy ? "#c9d6df" : "#5f7a8c");
+  txt(ctx, "2πr 걸음 기상청 · 주간 예보", 80, 120, { w: 700, px: 34, color: "rgba(255,255,255,.9)" });
+  txt(ctx, `${D.name} 지역`, 80, 200, { w: 900, px: 70, color: "#fff", max: 900 });
+  txt(ctx, `${D.year} ${D.week} (${D.period})`, 80, 255, { w: 500, px: 32, color: "rgba(255,255,255,.85)" });
+  ctx.font = FONT(400, 300); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(sunny ? (D.pct >= 150 ? "🔥" : "☀️") : cloudy ? "⛅" : "🌧️", CW/2, 560); ctx.textBaseline = "alphabetic";
+  txt(ctx, sunny ? (D.pct >= 150 ? "폭염 주의보" : "맑음") : cloudy ? "구름 조금" : "비 온 뒤 갬 예정", CW/2, 820, { w: 900, px: 80, color: "#fff", align: "center" });
+  txt(ctx, `${fmt(D.steps)}보 · 체감 ${D.pct}%`, CW/2, 900, { w: 700, px: 48, color: "#fff", align: "center" });
+  const items = [["강수확률", sunny ? "0% (핑계 없음)" : "60% (핑계 주의)"], ["바람", D.streak >= 2 ? `${D.streak}주 연속 순풍` : "약간의 역풍"], ["이동 거리", `${D.weekKm.toFixed(1)}km`]];
+  ctx.fillStyle = "rgba(255,255,255,.2)"; rr(ctx, 80, 960, CW - 160, 230, 28); ctx.fill();
+  items.forEach(([k, v], i) => { txt(ctx, k, 120, 1025 + i * 65, { w: 600, px: 32, color: "rgba(255,255,255,.85)" }); txt(ctx, v, CW - 120, 1025 + i * 65, { w: 800, px: 34, color: "#fff", align: "right" }); });
+  txt(ctx, `예보관 한마디: ${D.phrase}`, CW/2, 1270, { w: 600, px: 32, color: "#fff", align: "center", max: CW - 160 });
+}
+
+/* ---- 11. 주식 차트 ---- */
+function tStock(ctx, D){
+  fillBg(ctx, "#0d1117");
+  const up = D.hist.length >= 2 && D.hist[D.hist.length-2] != null ? D.steps - D.hist[D.hist.length-2] : null;
+  const red = "#ff4d4f", blue = "#3b82f6", col = up == null ? "#facc15" : up >= 0 ? red : blue;
+  txt(ctx, `2PIR:${D.name}`, 80, 140, { w: 900, px: 56, color: "#fff", max: 900 });
+  txt(ctx, `걸음 지수 · ${D.year} ${D.week}`, 80, 195, { w: 500, px: 30, color: "#8b949e" });
+  txt(ctx, fmt(D.steps), 80, 360, { w: 900, px: 170, color: col, max: 900 });
+  const chg = up == null ? "신규 상장" : `${up >= 0 ? "▲" : "▼"} ${fmt(Math.abs(up))} (${up >= 0 ? "+" : ""}${(up / D.hist[D.hist.length-2] * 100).toFixed(1)}%)`;
+  txt(ctx, chg + "  전주 대비", 80, 430, { w: 700, px: 40, color: col });
+  const pts = D.hist.map((v, i) => [i, v]).filter(p => p[1] != null);
+  const gx = 80, gy = 500, gw = CW - 160, gh = 480;
+  ctx.strokeStyle = "rgba(255,255,255,.08)"; ctx.lineWidth = 2; for (let i = 0; i <= 4; i++) line(ctx, gx, gy + gh*i/4, gx + gw, gy + gh*i/4, "rgba(255,255,255,.08)");
+  const vals = [...pts.map(p => p[1]), D.goal], mx = Math.max(...vals) * 1.1, mn = Math.min(...vals) * 0.8;
+  const X = i => gx + gw * i / Math.max(1, D.hist.length - 1), Y = v => gy + gh * (1 - (v - mn) / (mx - mn || 1));
+  line(ctx, gx, Y(D.goal), gx + gw, Y(D.goal), "#facc15", 3, [12, 10]);
+  txt(ctx, `목표 ${fmt(D.goal)}`, gx + gw, Y(D.goal) - 12, { w: 700, px: 26, color: "#facc15", align: "right" });
+  if (pts.length >= 2) {
+    const grd = ctx.createLinearGradient(0, gy, 0, gy + gh); grd.addColorStop(0, col + "88"); grd.addColorStop(1, col + "00");
+    ctx.beginPath(); ctx.moveTo(X(pts[0][0]), gy + gh); pts.forEach(p => ctx.lineTo(X(p[0]), Y(p[1]))); ctx.lineTo(X(pts[pts.length-1][0]), gy + gh); ctx.closePath(); ctx.fillStyle = grd; ctx.fill();
+    ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.strokeStyle = col; ctx.lineWidth = 7; ctx.lineJoin = "round"; ctx.stroke();
+  }
+  pts.forEach(p => circle(ctx, X(p[0]), Y(p[1]), 9, col));
+  txt(ctx, `최근 ${D.hist.length}주`, gx, gy + gh + 50, { w: 500, px: 28, color: "#8b949e" });
+  txt(ctx, "이번 주", gx + gw, gy + gh + 50, { w: 500, px: 28, color: "#8b949e", align: "right" });
+  ctx.fillStyle = "#161b22"; rr(ctx, 80, 1110, CW - 160, 150, 20); ctx.fill();
+  txt(ctx, `애널리스트 의견: ${D.ok ? "강력 매수 📈" : "저점 매수 기회"}`, 120, 1175, { w: 800, px: 36, color: "#fff" });
+  txt(ctx, D.phrase, 120, 1230, { w: 500, px: 30, color: "#8b949e", max: CW - 240 });
+}
+
+/* ---- 12. 지하철 노선도 ---- */
+function tSubway(ctx, D){
+  const lc = pick(["#00a84d","#0052a4","#ef7c1c","#996cac","#d4003b","#747f00","#a17e46"]);
+  fillBg(ctx, "#ffffff");
+  ctx.fillStyle = lc; ctx.fillRect(0, 0, CW, 190);
+  circle(ctx, 130, 95, 58, "#fff"); txt(ctx, "2π", 130, 112, { w: 900, px: 46, color: lc, align: "center" });
+  txt(ctx, `2πr선 · ${D.name}행`, 220, 115, { w: 900, px: 58, color: "#fff", max: 800 });
+  txt(ctx, `${D.year} ${D.week} (${D.period})`, 80, 270, { w: 600, px: 34, color: "#555" });
+  const st = [["출발역", 0], ["작심삼일역", 25], ["반환점역", 50], ["거의다왔역", 75], ["목표역", 100], ["초과달성역", 150]];
+  const x0 = 200, y0 = 370, gap = 150;
+  line(ctx, x0, y0, x0, y0 + gap * (st.length - 1), "#d0d0d0", 26);
+  const reach = Math.min(D.pct, 150);
+  const fillTo = st.reduce((acc, s, i) => s[1] <= reach ? i : acc, 0);
+  const frac = fillTo < st.length - 1 ? (reach - st[fillTo][1]) / (st[fillTo+1][1] - st[fillTo][1]) : 0;
+  line(ctx, x0, y0, x0, y0 + gap * (fillTo + frac), lc, 26);
+  st.forEach(([n, v], i) => { const y = y0 + gap * i, on = reach >= v;
+    circle(ctx, x0, y, 30, "#fff", on ? lc : "#c0c0c0", 10);
+    txt(ctx, n, x0 + 70, y + 14, { w: on ? 900 : 500, px: 44, color: on ? "#111" : "#aaa" });
+    txt(ctx, `${v}%`, CW - 90, y + 14, { w: 600, px: 32, color: on ? lc : "#bbb", align: "right" }); });
+  const ty = y0 + gap * (fillTo + frac);
+  ctx.font = FONT(400, 70); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("🚃", x0 - 95, ty); ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#f3f4f6"; rr(ctx, 80, 1200, CW - 160, 100, 18); ctx.fill();
+  txt(ctx, `이번 역: ${D.pct}% · ${fmt(D.steps)}보 — ${D.phrase}`, CW/2, 1263, { w: 700, px: 32, color: "#222", align: "center", max: CW - 200 });
+}
+
+/* ---- 13. 폴라로이드 ---- */
+function tPolaroid(ctx, D){
+  fillBg(ctx, pick(["#e9dccb","#dfe7ec","#e8e0f0","#e3eadf"]));
+  ctx.globalAlpha = .06; for (let i = 0; i < 300; i++) { ctx.fillStyle = "#000"; ctx.fillRect(Math.random()*CW, Math.random()*CH, 2, 2); } ctx.globalAlpha = 1;
+  rot(ctx, CW/2, CH/2 - 20, (Math.random() * 6 - 3), () => {
+    const w = 820, h = 1020; ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12;
+    ctx.fillStyle = "#fdfdfb"; ctx.fillRect(-w/2, -h/2, w, h); ctx.shadowColor = "transparent";
+    const pal = pick([["#f6d365","#fda085"],["#a1c4fd","#c2e9fb"],["#84fab0","#8fd3f4"],["#fbc2eb","#a6c1ee"],["#ffecd2","#fcb69f"]]);
+    const g = ctx.createLinearGradient(-w/2, -h/2, w/2, h/2 - 200); g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]);
+    ctx.fillStyle = g; ctx.fillRect(-w/2 + 45, -h/2 + 45, w - 90, w - 90);
+    ctx.font = FONT(400, 160); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(pick(["👟","🚶","🌳","🌅","🏃"]), 0, -h/2 + 45 + 210); ctx.textBaseline = "alphabetic";
+    txt(ctx, fmt(D.steps), 0, -h/2 + 45 + 520, { w: 900, px: 170, color: "#fff", align: "center", max: w - 160 });
+    txt(ctx, `steps · ${D.pct}%`, 0, -h/2 + 45 + 590, { w: 700, px: 40, color: "rgba(255,255,255,.95)", align: "center" });
+    ctx.font = `italic 600 50px "Nanum Pen Script", "Comic Sans MS", cursive, Pretendard, sans-serif`; ctx.fillStyle = "#333"; ctx.textAlign = "center";
+    fitText(ctx, `${D.name}의 ${D.week} ♥`, w - 120, 600, 50); ctx.font = `italic 600 ${Math.min(50, parseInt(ctx.font.match(/\d+(?=px)/)[0]))}px "Nanum Pen Script", cursive, Pretendard, sans-serif`;
+    ctx.fillText(`${D.name}의 ${D.week} ♥`, 0, h/2 - 95);
+    txt(ctx, D.phrase, 0, h/2 - 40, { w: 500, px: 30, color: "#666", align: "center", max: w - 120 });
+  });
+  ctx.fillStyle = "rgba(255,240,180,.75)"; rot(ctx, CW/2, 120, -4, () => ctx.fillRect(-110, -28, 220, 56));
+}
+
+/* ---- 14. 걷기 면허증 ---- */
+function tLicense(ctx, D){
+  fillBg(ctx, pick(["#1e293b","#3f3f46","#14532d","#4c1d95"]), pick(["#334155","#52525b","#166534","#6d28d9"]));
+  txt(ctx, "이파이알(2πr) 공인", CW/2, 150, { w: 700, px: 36, color: "rgba(255,255,255,.8)", align: "center" });
+  const x = 90, y = 260, w = CW - 180, h = 620;
+  const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, "#e0f2fe"); g.addColorStop(.5, "#fdf4ff"); g.addColorStop(1, "#ecfccb");
+  ctx.fillStyle = g; rr(ctx, x, y, w, h, 34); ctx.fill();
+  ctx.fillStyle = "#1e3a8a"; rr(ctx, x, y, w, 110, 34); ctx.fill(); ctx.fillRect(x, y + 70, w, 40);
+  txt(ctx, "걷기 면허증  WALKING LICENSE", x + 40, y + 72, { w: 900, px: 40, color: "#fff", max: w - 80 });
+  ctx.fillStyle = "#cbd5e1"; rr(ctx, x + 40, y + 150, 250, 320, 16); ctx.fill();
+  txt(ctx, D.name.slice(0, 1), x + 165, y + 330, { w: 900, px: 150, color: "#64748b", align: "center", base: "middle" });
+  const cls = D.pct >= 150 ? "1종 대형" : D.pct >= 100 ? "1종 보통" : "2종 보통";
+  const f = [["성명", D.name], ["면허 종류", `${cls} 보행`], ["주간 평균", `${fmt(D.steps)}보 (${D.pct}%)`], ["연속 무사고", D.streak ? `${D.streak}주` : "신규"], ["적성검사", "매주 금요일"]];
+  f.forEach(([k, v], i) => { const yy = y + 185 + i * 64; txt(ctx, k, x + 330, yy, { w: 600, px: 26, color: "#64748b" }); txt(ctx, v, x + 500, yy, { w: 800, px: 32, color: "#0f172a", max: w - 540 }); });
+  circle(ctx, x + w - 110, y + h - 100, 62, "rgba(147,197,253,.5)", "rgba(99,102,241,.6)", 4);
+  txt(ctx, "2πr", x + w - 110, y + h - 90, { w: 900, px: 34, color: "rgba(67,56,202,.8)", align: "center" });
+  txt(ctx, `발급 ${D.year}. ${D.wcode.replace("-", "월 ")}주`, x + 40, y + h - 50, { w: 500, px: 26, color: "#475569" });
+  txt(ctx, D.ok ? "✅ 이번 주 면허 갱신 완료" : "🔰 초보 보행자 스티커 부착 중", CW/2, 1000, { w: 800, px: 48, color: "#fff", align: "center" });
+  txt(ctx, D.phrase, CW/2, 1080, { w: 500, px: 36, color: "rgba(255,255,255,.85)", align: "center", max: CW - 160 });
+  txt(ctx, `* 본 면허증은 걷기동호회 재미용이며 실제 효력이 없습니다`, CW/2, 1270, { w: 400, px: 24, color: "rgba(255,255,255,.5)", align: "center" });
+}
+
+/* ---- 15. 성적 통지표 ---- */
+function tReport(ctx, D){
+  fillBg(ctx, "#fbfaf6"); const ink = "#1c1c1c", acc = pick(["#2563eb","#059669","#b45309","#7c3aed"]);
+  ctx.strokeStyle = acc; ctx.lineWidth = 6; ctx.strokeRect(60, 60, CW - 120, CH - 120);
+  txt(ctx, "걷 기   통 지 표", CW/2, 190, { w: 900, px: 72, color: ink, align: "center" });
+  txt(ctx, `${D.year}학년도 ${D.week} · 이파이알 학교`, CW/2, 250, { w: 500, px: 30, color: "#555", align: "center" });
+  txt(ctx, `이름: ${D.name}`, 110, 340, { w: 800, px: 42, color: ink, max: 600 });
+  txt(ctx, `반: 2πr반`, CW - 110, 340, { w: 600, px: 36, color: ink, align: "right" });
+  const cons = D.streak >= 3 ? 150 : D.streak >= 2 ? 120 : D.ok ? 100 : 80;
+  const rows = [["과목", "기록", "등급"], ["걸음 수", `${fmt(D.steps)}보`, grade(D.pct)], ["목표 달성", `${D.pct}%`, grade(D.pct)], ["꾸준함", D.streak ? `${D.streak}주 연속` : "-", grade(cons)], ["이동 거리", `${D.weekKm.toFixed(1)}km`, grade(D.weekKm / 35 * 100)]];
+  const tx = 110, ty = 400, tw = CW - 220, rh = 95, cols = [0, 0.4, 0.78];
+  rows.forEach((r, i) => { const y = ty + i * rh; if (i === 0) { ctx.fillStyle = acc + "22"; ctx.fillRect(tx, y, tw, rh); }
+    ctx.strokeStyle = "#999"; ctx.lineWidth = 2; ctx.strokeRect(tx, y, tw, rh);
+    r.forEach((c, j) => { if (j) line(ctx, tx + tw*cols[j], y, tx + tw*cols[j], y + rh, "#999", 2);
+      const isG = j === 2 && i > 0; txt(ctx, c, tx + tw*cols[j] + (j === 2 ? tw*0.11 : 24), y + 62, { w: i === 0 ? 800 : isG ? 900 : 600, px: isG ? 50 : 36, color: isG ? (c.startsWith("A") ? "#c62828" : ink) : ink, align: j === 2 ? "center" : "left", max: j === 0 ? tw*0.38 : tw*0.36 }); }); });
+  txt(ctx, "담임 선생님 의견", 110, 960, { w: 800, px: 36, color: acc });
+  ctx.fillStyle = "#fff"; ctx.strokeStyle = "#bbb"; ctx.lineWidth = 2; rr(ctx, 110, 990, CW - 220, 170, 12); ctx.fill(); ctx.stroke();
+  txt(ctx, D.ok ? `${D.phrase}. 이 기세를 이어가길 바랍니다.` : `${D.phrase}. 다음 주가 더 기대됩니다.`, 140, 1065, { w: 600, px: 34, color: ink, max: CW - 280 });
+  txt(ctx, `${D.fact}`, 140, 1125, { w: 500, px: 28, color: "#666", max: CW - 280 });
+  if (D.ok) rot(ctx, CW - 220, 1230, -12, () => { circle(ctx, 0, 0, 75, null, "#c62828", 7); txt(ctx, "참 잘했어요", 0, 12, { w: 900, px: 26, color: "#c62828", align: "center" }); });
+}
+
+/* ---- 16. 메달 ---- */
+function tMedal(ctx, D){
+  const tier = D.pct >= 150 ? ["#fde68a","#d4a017","GOLD"] : D.pct >= 100 ? ["#f1f5f9","#94a3b8","SILVER"] : ["#fed7aa","#b45309","BRONZE"];
+  fillBg(ctx, pick(["#0f172a","#1e1b4b","#022c22","#3b0764"]), pick(["#1e293b","#312e81","#064e3b","#581c87"]));
+  for (let i = 0; i < 60; i++) circle(ctx, Math.random()*CW, Math.random()*CH, Math.random()*3, "rgba(255,255,255,.4)");
+  const rc = pick([["#dc2626","#1d4ed8"],["#16a34a","#facc15"],["#7c3aed","#f97316"]]);
+  ctx.fillStyle = rc[0]; ctx.beginPath(); ctx.moveTo(CW/2 - 230, 0); ctx.lineTo(CW/2 - 60, 0); ctx.lineTo(CW/2 + 40, 470); ctx.lineTo(CW/2 - 110, 470); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = rc[1]; ctx.beginPath(); ctx.moveTo(CW/2 + 230, 0); ctx.lineTo(CW/2 + 60, 0); ctx.lineTo(CW/2 - 40, 470); ctx.lineTo(CW/2 + 110, 470); ctx.closePath(); ctx.fill();
+  const g = ctx.createRadialGradient(CW/2 - 80, 560, 30, CW/2, 640, 280); g.addColorStop(0, tier[0]); g.addColorStop(1, tier[1]);
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 40; circle(ctx, CW/2, 650, 270, g); ctx.restore();
+  circle(ctx, CW/2, 650, 225, null, "rgba(255,255,255,.55)", 6);
+  txt(ctx, "2πr", CW/2, 560, { w: 900, px: 52, color: "rgba(0,0,0,.45)", align: "center" });
+  txt(ctx, fmt(D.steps), CW/2, 690, { w: 900, px: 130, color: "rgba(0,0,0,.7)", align: "center", max: 400 });
+  txt(ctx, `${D.pct}%`, CW/2, 770, { w: 800, px: 48, color: "rgba(0,0,0,.55)", align: "center" });
+  txt(ctx, `${tier[2]} MEDAL`, CW/2, 1030, { w: 900, px: 80, color: tier[0], align: "center" });
+  txt(ctx, `${D.name} · ${D.year} ${D.week}`, CW/2, 1110, { w: 700, px: 44, color: "#fff", align: "center", max: CW - 160 });
+  txt(ctx, D.phrase, CW/2, 1185, { w: 500, px: 36, color: "rgba(255,255,255,.85)", align: "center", max: CW - 160 });
+  txt(ctx, D.streak >= 2 ? `🔥 ${D.streak}주 연속 달성` : D.fact, CW/2, 1260, { w: 500, px: 30, color: "rgba(255,255,255,.6)", align: "center" });
+}
+
+/* ---- 17. 칠판 ---- */
+function tChalk(ctx, D){
+  ctx.fillStyle = "#8b5a2b"; ctx.fillRect(0, 0, CW, CH);
+  fillBgRect(ctx, 50, 50, CW - 100, CH - 100, pick(["#2f4f3a","#24403a","#2b3d4f"]));
+  ctx.globalAlpha = .05; for (let i = 0; i < 25; i++) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(100 + Math.random()*880, 100 + Math.random()*1150, 80 + Math.random()*160, 20 + Math.random()*40, Math.random(), 0, Math.PI*2); ctx.fill(); } ctx.globalAlpha = 1;
+  const C = (t, x, y, px, col = "rgba(255,255,255,.92)", al = "left", w = 700) => { ctx.font = FONT(w, px); ctx.textAlign = al; ctx.fillStyle = col; ctx.fillText(t, x, y); ctx.globalAlpha = .25; ctx.fillText(t, x + 2, y + 1); ctx.globalAlpha = 1; };
+  C(`${D.year}. ${D.week}`, CW - 110, 150, 34, "rgba(255,255,255,.8)", "right");
+  C("오늘의 걸음 숙제 ✏️", 110, 150, 40);
+  C(`${D.name}`, 110, 290, 90, "#fff7a8", "left", 900);
+  C("주간 평균", 110, 400, 44);
+  C(fmt(D.steps), 110, 620, 220, "#fff", "left", 900);
+  C("보", 110 + Math.min(820, ctx.measureText(fmt(D.steps)).width) + 20, 620, 70);
+  C(`목표 ${fmt(D.goal)}보 → ${D.pct}%`, 110, 730, 50, "#a8e6ff");
+  line(ctx, 110, 770, 110 + Math.min(D.pct, 100) / 100 * 860, 770, "rgba(255,255,255,.8)", 8);
+  C(D.phrase, 110, 880, 44, "#ffd1dc");
+  C(`· ${D.fact}`, 110, 960, 34, "rgba(255,255,255,.75)");
+  if (D.streak >= 2) C(`· ${D.streak}주 연속 달성 중!`, 110, 1020, 34, "rgba(255,255,255,.75)");
+  if (D.ok) rot(ctx, CW - 230, 1150, -10, () => { circle(ctx, 0, 0, 105, null, "rgba(255,150,150,.9)", 7); C("참 잘했어요", 0, 14, 36, "rgba(255,150,150,.95)", "center", 900); });
+  ctx.fillStyle = "#f5f5f0"; ctx.fillRect(140, CH - 46, 90, 18); ctx.fillStyle = "#ffd1dc"; ctx.fillRect(260, CH - 46, 70, 18);
+}
+function fillBgRect(ctx, x, y, w, h, c){ ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
+
+/* ---- 18. 포스트잇 보드 ---- */
+function tPostit(ctx, D){
+  fillBg(ctx, "#c4945e"); ctx.globalAlpha = .18; for (let i = 0; i < 900; i++) { ctx.fillStyle = Math.random() < .5 ? "#6b4423" : "#e8c79a"; ctx.fillRect(Math.random()*CW, Math.random()*CH, 3, 3); } ctx.globalAlpha = 1;
+  const note = (x, y, w, h, deg, col, f) => rot(ctx, x, y, deg, () => { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 8; ctx.fillStyle = col; ctx.fillRect(-w/2, -h/2, w, h); ctx.restore();
+    circle(ctx, 0, -h/2 + 26, 14, pick(["#ef4444","#3b82f6","#22c55e","#eab308"])); f(w, h); });
+  const cols = ["#fff475","#ffb3c7","#a7f3d0","#bfdbfe","#fed7aa"].sort(() => Math.random() - .5);
+  note(380, 360, 560, 520, -4, cols[0], (w, h) => { txt(ctx, "이번 주 평균", 0, -120, { w: 700, px: 40, color: "#333", align: "center" }); txt(ctx, fmt(D.steps), 0, 40, { w: 900, px: 150, color: "#222", align: "center", max: w - 60 }); txt(ctx, "걸음!", 0, 140, { w: 800, px: 56, color: "#333", align: "center" }); });
+  note(800, 330, 380, 360, 5, cols[1], (w, h) => { txt(ctx, D.name, 0, -10, { w: 900, px: 60, color: "#222", align: "center", max: w - 50 }); txt(ctx, D.week, 0, 70, { w: 600, px: 34, color: "#444", align: "center" }); });
+  note(330, 900, 460, 380, 3, cols[2], (w, h) => { txt(ctx, D.ok ? "목표 달성 ✓" : "목표까지 조금!", 0, -40, { w: 900, px: 50, color: "#222", align: "center", max: w - 50 }); txt(ctx, `${D.pct}%`, 0, 70, { w: 900, px: 96, color: "#222", align: "center" }); });
+  note(790, 820, 420, 420, -6, cols[3], (w, h) => { const ws = D.phrase.split(" "); let l1 = "", l2 = ""; ws.forEach(x => (l1.length < 9 ? l1 += x + " " : l2 += x + " ")); txt(ctx, l1.trim(), 0, -20, { w: 700, px: 44, color: "#222", align: "center", max: w - 50 }); txt(ctx, l2.trim(), 0, 45, { w: 700, px: 44, color: "#222", align: "center", max: w - 50 }); txt(ctx, D.streak >= 2 ? `🔥 ${D.streak}주 연속` : "👣", 0, 140, { w: 700, px: 34, color: "#444", align: "center" }); });
+  note(CW/2, 1230, 640, 120, 1, cols[4], (w, h) => txt(ctx, `👣 ${D.fact}`, 0, 22, { w: 600, px: 32, color: "#333", align: "center", max: w - 40 }));
+}
+
+/* ---- 19. 스마트워치 ---- */
+function tWatch(ctx, D){
+  fillBg(ctx, pick(["#e2e8f0","#fde2e4","#dbeafe","#dcfce7","#ede9fe"]));
+  ctx.fillStyle = "#3f3f46"; rr(ctx, CW/2 - 150, 60, 300, 260, 40); ctx.fill(); rr(ctx, CW/2 - 150, 1030, 300, 260, 40); ctx.fill();
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 50; ctx.fillStyle = "#27272a"; rr(ctx, CW/2 - 330, 240, 660, 820, 150); ctx.fill(); ctx.restore();
+  ctx.fillStyle = "#000"; rr(ctx, CW/2 - 295, 275, 590, 750, 120); ctx.fill();
+  ctx.fillStyle = "#52525b"; rr(ctx, CW/2 + 325, 520, 26, 120, 10); ctx.fill();
+  const cx = CW/2, cy = 600, rings = [[230, "#fa114f", D.pct / 100], [180, "#a3f900", Math.min(D.streak / 4, 1.5)], [130, "#00d4ff", D.weekKm / 35]];
+  rings.forEach(([r, c, v]) => { ctx.lineCap = "round"; ctx.lineWidth = 40; ctx.strokeStyle = c + "33"; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke();
+    ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI/2, -Math.PI/2 + Math.PI*2*Math.max(0.02, Math.min(v, 1.99))); ctx.stroke(); });
+  txt(ctx, fmt(D.steps), cx, cy + 20, { w: 900, px: 64, color: "#fff", align: "center", max: 200 });
+  txt(ctx, "STEPS", cx, cy + 60, { w: 700, px: 24, color: "#a1a1aa", align: "center" });
+  txt(ctx, `목표 ${D.pct}%`, cx - 230, 920, { w: 800, px: 30, color: "#fa114f" });
+  txt(ctx, `${D.streak}주 연속`, cx, 920, { w: 800, px: 30, color: "#a3f900", align: "center" });
+  txt(ctx, `${D.weekKm.toFixed(0)}km`, cx + 230, 920, { w: 800, px: 30, color: "#00d4ff", align: "right" });
+  txt(ctx, D.name, cx, 980, { w: 700, px: 30, color: "#d4d4d8", align: "center", max: 500 });
+  txt(ctx, D.phrase, CW/2, 1330 - 0, { w: 700, px: 34, color: "#27272a", align: "center", max: CW - 160 });
+}
+
+/* ---- 20. 엽서 ---- */
+function tPostcard(ctx, D){
+  fillBg(ctx, pick(["#a5b4fc","#fda4af","#86efac","#fcd34d","#93c5fd"]));
+  rot(ctx, CW/2, CH/2, -2, () => {
+    const w = 920, h = 1150; ctx.save(); ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 40; ctx.fillStyle = "#fffaf0"; ctx.fillRect(-w/2, -h/2, w, h); ctx.restore();
+    ctx.strokeStyle = "#e0d6c2"; ctx.lineWidth = 3; ctx.strokeRect(-w/2 + 24, -h/2 + 24, w - 48, h - 48);
+    txt(ctx, "POST CARD", -w/2 + 60, -h/2 + 110, { w: 900, px: 50, color: "#b45309" });
+    const sx = w/2 - 230, sy = -h/2 + 60; ctx.fillStyle = "#fff"; ctx.fillRect(sx, sy, 170, 210);
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = "#b45309"; ctx.strokeRect(sx + 8, sy + 8, 154, 194); ctx.setLineDash([]);
+    txt(ctx, "👟", sx + 85, sy + 110, { w: 400, px: 70, align: "center", color: "#000" }); txt(ctx, "2πr", sx + 85, sy + 175, { w: 900, px: 34, color: "#b45309", align: "center" });
+    rot(ctx, sx - 30, sy + 200, -15, () => { circle(ctx, 0, 0, 90, null, "rgba(30,64,175,.6)", 5); txt(ctx, "청주", 0, -15, { w: 800, px: 30, color: "rgba(30,64,175,.7)", align: "center" }); txt(ctx, `${D.year}.${D.wcode}`, 0, 25, { w: 700, px: 24, color: "rgba(30,64,175,.7)", align: "center" }); });
+    const L = -w/2 + 60, hand = (t, y, px = 44, col = "#2d2d2d") => { ctx.font = `italic 600 ${px}px "Nanum Pen Script", cursive, Pretendard, sans-serif`; ctx.textAlign = "left"; ctx.fillStyle = col; fitText(ctx, t, w - 140, 600, px); ctx.font = `italic 600 ${Math.min(px, parseInt(ctx.font.match(/\d+(?=px)/)[0]))}px "Nanum Pen Script", cursive, Pretendard, sans-serif`; ctx.fillText(t, L, y); };
+    hand("To. 이파이알 단톡방 여러분께", -h/2 + 360, 46);
+    for (let i = 0; i < 7; i++) line(ctx, L, -h/2 + 440 + i * 90, w/2 - 60, -h/2 + 440 + i * 90, "#e5dccb", 2);
+    hand(`이번 주(${D.period})는 하루 평균`, -h/2 + 425);
+    hand(`${fmt(D.steps)}보를 걸었어요!`, -h/2 + 515, 60, "#b91c1c");
+    hand(`목표 ${fmt(D.goal)}보의 ${D.pct}%예요.`, -h/2 + 605);
+    hand(D.phrase, -h/2 + 695);
+    hand(D.fact, -h/2 + 785, 38, "#555");
+    hand(D.streak >= 2 ? `벌써 ${D.streak}주 연속이에요 🔥` : "다음 주에도 같이 걸어요!", -h/2 + 875);
+    hand(`From. ${D.name}`, h/2 - 110, 52);
+  });
+}
+
+/* ---- 21. 지구 궤도 ---- */
+function tGlobe(ctx, D){
+  fillBg(ctx, "#020617", "#0c1445");
+  for (let i = 0; i < 160; i++) circle(ctx, Math.random()*CW, Math.random()*CH, Math.random()*2.2, `rgba(255,255,255,${.3 + Math.random()*.6})`);
+  const cx = CW/2, cy = 620, R = 250;
+  const g = ctx.createRadialGradient(cx - 90, cy - 90, 30, cx, cy, R); g.addColorStop(0, "#60a5fa"); g.addColorStop(1, "#1e3a8a"); circle(ctx, cx, cy, R, g);
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI*2); ctx.clip(); ctx.fillStyle = "#22c55e";
+  for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.ellipse(cx - R + Math.random()*R*2, cy - R + Math.random()*R*2, 40 + Math.random()*90, 25 + Math.random()*60, Math.random()*3, 0, Math.PI*2); ctx.fill(); } ctx.restore();
+  const OR = 370; ctx.setLineDash([4, 14]); circle(ctx, cx, cy, OR, null, "rgba(255,255,255,.4)", 4); ctx.setLineDash([]);
+  const ang = -Math.PI/2 + Math.PI*2*Math.min(D.pct / 100, 1);
+  ctx.lineCap = "round"; ctx.lineWidth = 10; ctx.strokeStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(cx, cy, OR, -Math.PI/2, ang); ctx.stroke();
+  ctx.font = FONT(400, 64); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("🚶", cx + OR * Math.cos(ang), cy + OR * Math.sin(ang)); ctx.textBaseline = "alphabetic";
+  txt(ctx, "C = 2πr", 80, 110, { w: 800, px: 40, color: "#fbbf24" });
+  txt(ctx, `${D.year} ${D.week}`, CW - 80, 110, { w: 500, px: 32, color: "rgba(255,255,255,.7)", align: "right" });
+  txt(ctx, `${D.name}의 궤도 ${D.pct}% 완주`, CW/2, 1090, { w: 900, px: 60, color: "#fff", align: "center", max: CW - 140 });
+  txt(ctx, `주간 평균 ${fmt(D.steps)}보 · 일주일 ${D.weekKm.toFixed(1)}km`, CW/2, 1160, { w: 600, px: 36, color: "rgba(255,255,255,.85)", align: "center" });
+  txt(ctx, `지구 둘레(40,075km)의 ${(D.weekKm / 40075 * 100).toFixed(3)}% 전진 — ${D.phrase}`, CW/2, 1240, { w: 500, px: 28, color: "rgba(255,255,255,.6)", align: "center", max: CW - 140 });
+}
+
+/* ---- 22. 영화 포스터 ---- */
+function tMovie(ctx, D){
+  const pal = pick([["#000000","#7f1d1d"],["#020617","#1e3a8a"],["#0a0a0a","#3f6212"],["#111827","#6b21a8"]]);
+  const g = ctx.createLinearGradient(0, 0, 0, CH); g.addColorStop(0, pal[1]); g.addColorStop(.6, pal[0]); ctx.fillStyle = g; ctx.fillRect(0, 0, CW, CH);
+  const lg = ctx.createRadialGradient(CW/2, 420, 10, CW/2, 420, 520); lg.addColorStop(0, "rgba(255,255,255,.35)"); lg.addColorStop(1, "rgba(255,255,255,0)"); ctx.fillStyle = lg; ctx.fillRect(0, 0, CW, CH);
+  txt(ctx, `"${D.phrase}"`, CW/2, 110, { w: 500, px: 34, color: "rgba(255,255,255,.85)", align: "center", max: CW - 160 });
+  ctx.font = FONT(400, 260); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(pick(["🚶","👟","🏃"]), CW/2, 470); ctx.textBaseline = "alphabetic";
+  txt(ctx, D.ok ? "THE WALKER" : "THE WALKER 2", CW/2, 800, { w: 900, px: 130, color: "#fff", align: "center", max: CW - 100 });
+  txt(ctx, `워커: ${D.week}의 ${D.ok ? "기적" : "반격"}`, CW/2, 880, { w: 800, px: 52, color: "#fbbf24", align: "center" });
+  txt(ctx, `주연 ${D.name}`, CW/2, 970, { w: 700, px: 44, color: "#fff", align: "center", max: CW - 160 });
+  txt(ctx, "★★★★★", CW/2, 1050, { w: 900, px: 50, color: "#fbbf24", align: "center" });
+  txt(ctx, `"하루 평균 ${fmt(D.steps)}보, 목표 ${D.pct}%" — 2πr 일보`, CW/2, 1110, { w: 500, px: 30, color: "rgba(255,255,255,.8)", align: "center" });
+  ctx.font = FONT(500, 22); ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.textAlign = "center";
+  ctx.fillText(`감독 이파이알  각본 걸음  제작 2πr 걷기동호회  촬영 ${D.period}  음악 발소리 오케스트라`, CW/2, 1220);
+  ctx.fillText(`${D.streak >= 2 ? `${D.streak}주 연속 상영 중` : "절찬 상영 중"} · 전체 관람가 · 러닝타임 7일`, CW/2, 1260);
+  txt(ctx, "COMING THIS FRIDAY", CW/2, 1310, { w: 900, px: 28, color: "#fff", align: "center" });
+}
+
+/* ---- 23. 미니멀 타이포 ---- */
+function tSwiss(ctx, D){
+  const pal = pick([["#f2f0eb","#e63946","#111"],["#111111","#f1c40f","#fff"],["#eef2ff","#4338ca","#111"],["#f0fdf4","#15803d","#111"],["#fff7ed","#ea580c","#111"]]);
+  fillBg(ctx, pal[0]); ctx.fillStyle = pal[1]; ctx.fillRect(0, 0, 70, CH); ctx.fillRect(70, CH - 300, CW, 300);
+  txt(ctx, "2πr", 120, 140, { w: 900, px: 60, color: pal[2] });
+  txt(ctx, `${D.year} / ${D.wcode}`, CW - 70, 140, { w: 500, px: 34, color: pal[2], align: "right" });
+  ctx.save(); ctx.beginPath(); ctx.rect(70, 0, CW - 70, CH - 300); ctx.clip();
+  ctx.font = FONT(900, 420); ctx.textAlign = "left"; ctx.fillStyle = pal[2]; ctx.fillText(fmt(D.steps).replace(",", ""), 100, 780); ctx.restore();
+  txt(ctx, "STEPS / DAY", 120, 860, { w: 800, px: 44, color: pal[2] });
+  txt(ctx, D.name, 120, 950, { w: 900, px: 64, color: pal[2], max: CW - 240 });
+  txt(ctx, `${D.pct}%`, 120, CH - 150, { w: 900, px: 130, color: pal[0] });
+  txt(ctx, D.ok ? "ACHIEVED" : "IN PROGRESS", CW - 80, CH - 190, { w: 900, px: 44, color: pal[0], align: "right" });
+  txt(ctx, D.phrase, CW - 80, CH - 120, { w: 500, px: 32, color: pal[0], align: "right", max: 560 });
+}
+
+/* ---- 24. 만화 ---- */
+function tComic(ctx, D){
+  const bgc = pick(["#ffe14d","#7dd3fc","#fda4af","#86efac"]); fillBg(ctx, bgc);
+  ctx.fillStyle = "rgba(0,0,0,.12)"; for (let y = 0; y < CH; y += 28) for (let x = (y/28) % 2 ? 14 : 0; x < CW; x += 28) { ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI*2); ctx.fill(); }
+  const burst = (cx, cy, r1, r2, n, col) => { ctx.beginPath(); for (let i = 0; i < n*2; i++) { const a = i * Math.PI / n, r = i % 2 ? r2 : r1; ctx.lineTo(cx + r*Math.cos(a), cy + r*Math.sin(a)); } ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 10; ctx.strokeStyle = "#111"; ctx.stroke(); };
+  burst(CW/2, 560, 420, 300, 14, "#fff");
+  const S = (t, x, y, px, fill, al = "center") => { ctx.font = FONT(900, px); ctx.textAlign = al; ctx.lineJoin = "round"; ctx.lineWidth = px/6; ctx.strokeStyle = "#111"; ctx.strokeText(t, x, y); ctx.fillStyle = fill; ctx.fillText(t, x, y); };
+  rot(ctx, CW/2, 170, -6, () => S(D.ok ? pick(["쾅!", "펑!", "POW!"]) : pick(["으쌰!", "영차!"]), 0, 0, 150, "#ef4444"));
+  ctx.font = FONT(900, 190); fitText(ctx, fmt(D.steps), 640, 900, 190); const px = parseInt(ctx.font.match(/\d+(?=px)/)[0]);
+  S(fmt(D.steps), CW/2, 590, px, "#2563eb");
+  S("걸음!!", CW/2, 720, 80, "#111");
+  ctx.fillStyle = "#fff"; ctx.lineWidth = 8; ctx.strokeStyle = "#111"; rr(ctx, 80, 900, CW - 160, 250, 60); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(220, 1145); ctx.lineTo(170, 1250); ctx.lineTo(300, 1145); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillRect(225, 1135, 70, 16);
+  txt(ctx, `${D.name}: "${D.phrase}"`, CW/2, 1010, { w: 900, px: 44, color: "#111", align: "center", max: CW - 220 });
+  txt(ctx, `목표 ${D.pct}% · ${D.week}${D.streak >= 2 ? ` · ${D.streak}주 연속` : ""}`, CW/2, 1085, { w: 700, px: 36, color: "#333", align: "center" });
+  txt(ctx, "To be continued… 2πr", CW - 80, CH - 50, { w: 800, px: 30, color: "#111", align: "right" });
+}
+
+/* ---- 25. LED 전광판 ---- */
+function tLED(ctx, D){
+  fillBg(ctx, "#050505");
+  const col = pick(["#ffb000","#ff3b30","#34ff6a","#36c5ff"]);
+  const dots = (text, y, size, px, font = 900) => {
+    const oc = document.createElement("canvas"), cols = Math.floor((CW - 100) / size); oc.width = cols; oc.height = Math.ceil(px * 1.3);
+    const o = oc.getContext("2d"); o.fillStyle = "#000"; o.fillRect(0, 0, oc.width, oc.height); o.font = FONT(font, px); o.textAlign = "center"; o.textBaseline = "middle"; o.fillStyle = "#fff";
+    let p = px; while (o.measureText(text).width > cols - 2 && p > 6) { p--; o.font = FONT(font, p); } o.fillText(text, cols/2, oc.height/2);
+    const d = o.getImageData(0, 0, oc.width, oc.height).data, x0 = (CW - cols * size) / 2;
+    for (let yy = 0; yy < oc.height; yy++) for (let xx = 0; xx < cols; xx++) { const on = d[(yy*oc.width + xx)*4] > 110;
+      ctx.fillStyle = on ? col : "#161616"; if (on) { ctx.shadowColor = col; ctx.shadowBlur = size; } ctx.beginPath(); ctx.arc(x0 + xx*size + size/2, y + yy*size, size*0.38, 0, Math.PI*2); ctx.fill(); ctx.shadowBlur = 0; }
+    return oc.height * size;
+  };
+  ctx.fillStyle = "#1a1a1a"; rr(ctx, 30, 30, CW - 60, CH - 60, 30); ctx.fill(); ctx.fillStyle = "#000"; rr(ctx, 50, 50, CW - 100, CH - 100, 20); ctx.fill();
+  let y = 105;
+  y += dots("2πr", y, 12, 12) + 30;
+  y += dots(D.name, y, 11, 14) + 30;
+  y += dots(fmt(D.steps), y, 14, 22) + 30;
+  y += dots(`${D.pct}% ${D.ok ? "OK" : "GO"}`, y, 11, 12) + 30;
+  txt(ctx, `${D.year} ${D.week} · ${D.phrase}`, CW/2, CH - 110, { w: 600, px: 32, color: col, align: "center", max: CW - 200 });
+}
+
+const TEMPLATES = [tRing, tNeon, tStamp, tTicket, tGame, tAward, tReceipt, tNews, tSportsCard, tWeather, tStock, tSubway, tPolaroid, tLicense, tReport, tMedal, tChalk, tPostit, tWatch, tPostcard, tGlobe, tMovie, tSwiss, tComic, tLED];
+let recentT = [];
+async function drawCard(canvas, D){
+  try { await document.fonts.load(FONT(900, 80)); await document.fonts.load(FONT(500, 40)); } catch {}
+  let i; do { i = Math.floor(Math.random() * TEMPLATES.length); } while (recentT.includes(i)); // 최근 8개와 겹치지 않게
+  recentT = [i, ...recentT].slice(0, 8);
+  const ctx = canvas.getContext("2d"); ctx.save(); ctx.clearRect(0, 0, CW, CH); ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.lineCap = "butt"; ctx.textBaseline = "alphabetic"; TEMPLATES[i](ctx, D); ctx.restore();
+}
+async function openCard(id, wk){
+  if (!records[id]?.[wk]) return;
+  const canvas = document.createElement("canvas"); canvas.width = CW; canvas.height = CH;
+  openModal(`<h3 style="margin:0 0 4px">🎨 인증 카드</h3><div class="hint">디자인 25종 중 무작위! 🎲를 누를 때마다 바뀌어요. 이미지를 길게 눌러 저장할 수도 있어요.</div>
+    <img id="cardImg" alt="인증 카드" style="width:100%;border-radius:12px;margin-top:10px;box-shadow:0 4px 16px rgba(0,0,0,.15)">
+    <div class="row" style="margin-top:12px"><button class="btn ghost" id="cardNext" style="margin:0">🎲 다른 디자인</button><button class="btn" id="cardShare" style="margin:0;background:#fee500;color:#191919">💬 카톡에 자랑</button></div>
+    <button class="btn ghost" id="mClose">닫기</button>`);
+  const render = async () => { const D = cardData(id, wk); await drawCard(canvas, D); $("cardImg").src = canvas.toDataURL("image/png"); return D; };
+  let D = await render();
+  $("cardNext").onclick = async () => { D = await render(); };
+  $("cardShare").onclick = async () => {
+    const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
+    const file = new File([blob], `2pir-${D.name}-${wk}.png`, { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], text: `${D.name} ${D.week} 평균 ${fmt(D.steps)}보! 👉 ${siteLink()}` }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    toast("이미지를 저장했어요. 단톡방에 올려주세요!");
+  };
+}
 
 /* ---------------- 실시간 구독 시작 ---------------- */
 store.on(`${ROOT}/members`, v => { members = v || {}; renderAll(); });
@@ -1251,6 +1915,7 @@ store.on(`${ROOT}/comments`, v => { comments = v || {}; renderBoard(); });
 store.on(`${ROOT}/polls`, v => { polls = v || {}; renderPolls(); });
 store.on(`${ROOT}/pollVotes`, v => { pollVotes = v || {}; renderPolls(); });
 adminLogin();
+{ const t = new URLSearchParams(location.search).get("tab"); if (t && document.querySelector(`nav button[data-tab="${t}"]`)) goTab(t); }
 </script>
 </body>
 </html>
